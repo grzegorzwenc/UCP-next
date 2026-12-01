@@ -5,7 +5,9 @@ import { MultiFilter, SortHeader, type Sort } from "@/components/explorer/PagesF
 import { FolderList } from "@/components/ui/FolderList";
 import { NewFolderButton } from "@/components/ui/NewFolderButton";
 import { NewFolderDialog } from "@/components/ui/NewFolderDialog";
-import { Lock, Search, TriangleAlert, Upload, X } from "lucide-react";
+import { FolderUp, Lock, Search, TriangleAlert, Upload, X } from "lucide-react";
+import { accepted, folderTree, fromDrop, fromInput, groupByFolder, inFolder, type FolderNode, type Picked } from "@/components/assets/folderUpload";
+import type { FolderItem } from "@/components/ui/FolderList";
 
 /** The file types the library holds, as their assets dropdown lists its own. */
 const TYPE_OPTIONS = [{ value: "image", label: "Images" }, { value: "pdf", label: "PDFs" }, { value: "svg", label: "SVGs" }];
@@ -119,12 +121,12 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
   const [newFolder, setNewFolder] = useState(false);
   const [sort, setSort] = useState<Sort>({ id: "name", desc: false });
   const [drag, setDrag] = useState(false);
-  const uplRef = useRef<HTMLInputElement>(null); const replRef = useRef<HTMLInputElement>(null);
+  const uplRef = useRef<HTMLInputElement>(null); const dirRef = useRef<HTMLInputElement>(null); const replRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2600); return () => clearTimeout(t); }, [toast]);
   const say = (m: string) => { setErr(null); setToast(m); };
 
   const usedOn = useCallback((id: string) => usage[id] ?? [], [usage]);
-  const list = useMemo(() => assets.filter((a) => (!folder || a.folder === folder) && (view !== "unused" || !usedOn(a.id).length) && (view !== "noalt" || noAlt.includes(a.id)) && (!q || a.name.toLowerCase().includes(q.toLowerCase())) && (!types.length || types.includes(a.type))), [assets, folder, view, q, types, noAlt, usage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useMemo(() => assets.filter((a) => (!folder || inFolder(a.folder, folder)) && (view !== "unused" || !usedOn(a.id).length) && (view !== "noalt" || noAlt.includes(a.id)) && (!q || a.name.toLowerCase().includes(q.toLowerCase())) && (!types.length || types.includes(a.type))), [assets, folder, view, q, types, noAlt, usage]); // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => {
     const by = (x: Asset) => sort.id === "size" ? bytesOf(x.size) : sort.id === "type" ? `${x.type} ${x.name}` : sort.id === "used" ? usedOn(x.id).length : sort.id === "status" ? (x.status === "published" ? 0 : 1) : sort.id === "a11y" ? (noAlt.includes(x.id) ? 0 : 1) : x.name.toLowerCase();
     return [...list].sort((p, q2) => { const l = by(p), r = by(q2); const c = typeof l === "number" && typeof r === "number" ? l - r : String(l).localeCompare(String(r)); return sort.desc ? -c : c; });
@@ -135,11 +137,24 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
   const a = assets.find((x) => x.id === sel) ?? null;
   const used = a ? usedOn(a.id) : [];
   const unusedCount = assets.filter((x) => !usedOn(x.id).length).length;
-  const title = view === "unused" ? "Not used on any page" : view === "noalt" ? "Missing accessibility info" : folder || "All assets";
+  const title = view === "unused" ? "Not used on any page" : view === "noalt" ? "Missing accessibility info" : folder ? folder.split("/").join(" / ") : "All assets";
   const go = (qs: string) => router.push(`${base}/assets${qs}`);
 
   async function run(label: string, fn: () => Promise<void>) { setBusy(label); setErr(null); try { await fn(); router.refresh(); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } }
-  const upload = (files: File[], into: string) => { if (!files.length || !canEdit) return; run("upload", async () => { const out = await ucpApi.upload(marketId, into, files); if (out[0]) setSel(out[0].id); say(files.length === 1 ? `Uploaded ${files[0].name}` : `Uploaded ${files.length} files`); }); };
+  /** Files and whole folders: one upload per target folder, so nested folders keep their structure under the current folder. Loose files with no folder open go to Uploads. */
+  const uploadPicked = (picked: Picked[]) => {
+    if (!canEdit) return; const ok = picked.filter((p) => accepted(p.file)); const skipped = picked.length - ok.length;
+    if (!ok.length) { if (skipped) setErr(`Nothing to upload: ${skipped} file${skipped === 1 ? " is" : "s are"} not an image or PDF`); return; }
+    const batches = groupByFolder(ok, folder, "Uploads");
+    run("upload", async () => {
+      let first: string | undefined; for (const [into, files] of batches) { const out = await ucpApi.upload(marketId, into, files); first ??= out[0]?.id; }
+      const n = ok.length; const dirs = batches.length; const skip = skipped ? ` · skipped ${skipped} that ${skipped === 1 ? "is not an image or PDF" : "are not images or PDFs"}` : "";
+      if (n === 1 && first) setSel(first);
+      say(n === 1 ? `Uploaded ${ok[0].file.name}${skip}` : `Uploaded ${n} files${dirs > 1 ? ` into ${dirs} folders` : ""}${skip}`);
+      const dropped = ok.find((p) => p.dir)?.dir.split("/")[0]; if (!folder && dropped) go(`?folder=${encodeURIComponent(dropped)}`); // a folder uploaded at the top level: open it
+    });
+  };
+  const upload = (files: File[]) => uploadPicked(files.map((file) => ({ file, dir: "" })));
   const replace = (file: File) => { if (!a) return; const old = a; run("replace", async () => { const [n] = await ucpApi.upload(marketId, old.folder, [file]); if (!n) throw new Error("Upload returned nothing"); await repoApi.deleteNode(old.path, { text: `replaced ${old.name} with ${n.name}`, target: "assets" }); await repoApi.setProps(n.path, old.a11y ? { "ucp:id": old.id, "ucp:a11y": JSON.stringify(old.a11y) } : { "ucp:id": old.id }); /* keep the id so pages that use it keep working */ setSel(old.id); say(`Replaced ${old.name}`); }); };
   const move = (to: string) => { if (!a || to === a.folder) return; const x = a; run("move", async () => { const folderPath = `/content/dam/${marketId}/${to}`; await repoApi.createNode(folderPath, "sling:Folder", { "jcr:title": to }).catch((e) => { if (!(e instanceof ApiError && e.problem.status === 409)) throw e; }); const n = await repoApi.moveNode(x.path, `${folderPath}/${x.name}`, `moved ${x.name} to ${to}`); await repoApi.setProps(n.path, { "dam:folder": to }); say(`Moved ${x.name} to ${to}`); }); };
   /* Bulk delete over the ticked files. Same guard as the single delete: a file used on a page is
@@ -158,26 +173,32 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
   const saveA11y = (v: AssetA11y) => { if (!a) return; const x = a; run("a11y", async () => { await repoApi.setProps(x.path, { "ucp:a11y": JSON.stringify({ ...v, checkedBy: user.name, checkedAt: new Date().toISOString() }) }, { text: `updated accessibility of ${x.name}`, target: "assets" }); say(`Saved accessibility for ${x.name}`); }); };
   const copyId = async () => { if (!a) return; try { await navigator.clipboard.writeText(a.id); say(`Copied ${a.id}`); } catch { setErr("Clipboard is not available in this browser"); } };
 
-  const onDrop = (e: React.DragEvent) => { e.preventDefault(); setDrag(false); const files = Array.from(e.dataTransfer.files ?? []); if (files.length) upload(files, folder || "Uploads"); };
+  const onDrop = (e: React.DragEvent) => { e.preventDefault(); setDrag(false); if (!canEdit) return; fromDrop(e.dataTransfer).then(uploadPicked, (x) => setErr(errText(x))); };
+  /* The folder tree: nested folders open under their parent; a parent counts and shows everything below it. */
+  const countIn = (f: string) => assets.filter((x) => inFolder(x.folder, f)).length;
+  const toItem = (n: FolderNode): FolderItem => ({ key: n.path, label: n.name, title: n.path, count: countIn(n.path), active: folder === n.path, open: !!folder && inFolder(folder, n.path) && folder !== n.path, onClick: () => go(`?folder=${encodeURIComponent(n.path)}`), children: n.children.length ? n.children.map(toItem) : undefined });
+  const tree = useMemo(() => folderTree(folders), [folders]);
 
   return (
     <div className="grid h-[calc(100svh-4rem)] min-h-0 grid-cols-1 gap-4 overflow-hidden p-4 pt-0 lg:grid-cols-[16rem_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)] group-has-data-[collapsible=icon]/sidebar-wrapper:h-[calc(100svh-3rem)]">
       <SideTree label="Folders" className="lg:row-span-2" action={canEdit ? <NewFolderButton onClick={() => setNewFolder(true)} /> : undefined}>
-        <FolderList root={{ label: "All assets", count: assets.length, active: !folder && !view, onClick: () => go("") }} items={folders.map((f) => ({ key: f, label: f, count: assets.filter((x) => x.folder === f).length, active: folder === f, onClick: () => go(`?folder=${encodeURIComponent(f)}`) }))} />
+        <FolderList root={{ label: "All assets", count: assets.length, active: !folder && !view, onClick: () => go("") }} items={tree.map(toItem)} />
         <h3 className="mt-3 mb-1 px-4 text-xs font-medium text-ink-3">Smart views</h3>
         <FolderList root={{ label: "Needs attention", count: unusedCount + noAlt.length }} items={[{ key: "unused", label: "Not used on any page", count: unusedCount, active: view === "unused", onClick: () => go("?view=unused"), icon: "page" }, { key: "noalt", label: "Missing accessibility info", count: noAlt.length, active: view === "noalt", onClick: () => go("?view=noalt"), icon: "page" }]} />
       </SideTree>
 
-      {canEdit && <div className="flex min-w-0 shrink-0 items-center justify-end">
+      {canEdit && <div className="flex min-w-0 shrink-0 items-center justify-end gap-2">
+        <button type="button" className="btn btn-secondary inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 px-4 text-sm" disabled={busy === "upload"} onClick={() => dirRef.current?.click()} title="Upload a folder with its subfolders"><FolderUp className="size-4" />Upload folder</button>
         {canEdit && <button type="button" className="btn btn-primary inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 px-4 text-sm" disabled={busy === "upload"} onClick={() => uplRef.current?.click()}><Upload className="size-4" />{busy === "upload" ? "Uploading…" : "Upload files"}</button>}
       </div>}
       <div className={`bdl-card flex min-h-0 flex-col ${canEdit ? "" : "lg:row-span-2"} ${drag ? "outline outline-2 outline-dashed outline-brand -outline-offset-8" : ""}`} onDragOver={(e) => { if (canEdit && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDrag(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false); }} onDrop={onDrop}>
-        <input ref={uplRef} type="file" multiple accept="image/*,.pdf,.svg" className="hidden" onChange={(e) => { upload(Array.from(e.target.files ?? []), folder || "Uploads"); e.target.value = ""; }} />
+        <input ref={uplRef} type="file" multiple accept="image/*,.pdf,.svg" className="hidden" onChange={(e) => { upload(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+        <input ref={(el) => { dirRef.current = el; el?.setAttribute("webkitdirectory", ""); }} type="file" multiple className="hidden" onChange={(e) => { uploadPicked(fromInput(e.target.files)); e.target.value = ""; }} />
         <input ref={replRef} type="file" accept="image/*,.pdf,.svg" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) replace(f); e.target.value = ""; }} />
         <div className="flex shrink-0 items-center gap-4 border-b border-line px-4 py-3">
           <div className="min-w-28 flex-1">
             <h2 className="truncate text-base font-medium" title={title}>{title}</h2>
-            <p className="truncate text-xs text-ink-3">{list.length} file{list.length === 1 ? "" : "s"}{folder ? " in this folder" : view ? " in this view" : ` in the ${marketName} library`}</p>
+            <p className="truncate text-xs text-ink-3">{list.length} file{list.length === 1 ? "" : "s"}{folder ? (list.some((x) => x.folder !== folder) ? " in this folder and its subfolders" : " in this folder") : view ? " in this view" : ` in the ${marketName} library`}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <div className="relative">
@@ -209,7 +230,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                 return <tr key={x.id} onClick={() => setSel(x.id)} aria-selected={on} className={`cursor-pointer border-b border-line last:border-0 ${on ? "bg-brand-soft shadow-[inset_3px_0_0_var(--brand)]" : "hover:bg-surface-2"}`}>
                   <td className="px-4 py-2.5 max-w-0 w-full"><div className="flex items-center gap-3 min-w-0"><Thumb a={x} badge={false} className="w-12 h-9 shrink-0" />
                     <div className="min-w-0"><b className="block truncate font-medium" title={x.name}>{x.name}</b>
-                      <div className="flex items-center gap-1.5 text-xs text-ink-3 truncate"><span className="xl:hidden inline-flex items-center gap-1.5"><FileTypeBadge name={x.name} /><span className="tabular-nums">{x.size}</span></span>{!folder && <span className="truncate">{x.folder}</span>}<span className="2xl:hidden"> · {n ? `${n} page${n === 1 ? "" : "s"}` : "not used"}</span></div></div></div></td>
+                      <div className="flex items-center gap-1.5 text-xs text-ink-3 truncate"><span className="xl:hidden inline-flex items-center gap-1.5"><FileTypeBadge name={x.name} /><span className="tabular-nums">{x.size}</span></span>{x.folder !== folder && <span className="truncate">{x.folder}</span>}<span className="2xl:hidden"> · {n ? `${n} page${n === 1 ? "" : "s"}` : "not used"}</span></div></div></div></td>
                   <td className="px-4 py-2.5 whitespace-nowrap col-type"><FileTypeBadge name={x.name} /></td>
                   <td className="px-4 py-2.5 whitespace-nowrap tabular-nums text-ink-2 col-size">{x.size}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap"><Pill status={x.status} /></td>
@@ -252,7 +273,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                   </div>
                   <button type="button" onClick={() => setSel(x.id)} title={x.name} className={`block w-full cursor-pointer truncate text-start font-medium hover:underline focus-visible:underline focus-visible:outline-none ${compact ? "text-xs" : "text-sm"}`}>{x.name}</button>
                   <p className="truncate text-xs text-ink-3" title={`${x.name} · ${x.size} · ${x.folder}`}>
-                    <span className="tabular-nums">{x.size}</span>{!compact && !folder ? ` · ${x.folder}` : ""}
+                    <span className="tabular-nums">{x.size}</span>{!compact && x.folder !== folder ? ` · ${x.folder}` : ""}
                   </p>
                 </div>
               </div>
@@ -367,11 +388,11 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
         </Sheet>
       )}
 
-      {newFolder && canEdit && <NewFolderDialog subtitle="Files you upload into it stay together in the library." placeholder="e.g. Spring campaign"
-        where={<span className="text-ink-3">{marketName} assets library</span>}
-        preview={(name) => <>/content/dam/{marketId}/{name || "…"}</>}
+      {newFolder && canEdit && <NewFolderDialog subtitle={folder && !view ? <>A subfolder of <b>{folder.split("/").join(" / ")}</b>. Files you upload into it stay together.</> : "Files you upload into it stay together in the library."} placeholder="e.g. Spring campaign"
+        where={<span className="text-ink-3">{marketName} assets library{folder && !view ? ` / ${folder.split("/").join(" / ")}` : ""}</span>}
+        preview={(name) => <>/content/dam/{marketId}/{folder && !view ? `${folder}/` : ""}{name || "…"}</>}
         onClose={() => setNewFolder(false)}
-        onSubmit={async (name) => { await repoApi.createNode(`/content/dam/${marketId}/${name}`, "sling:Folder", { "jcr:title": name }, { text: `created asset folder ${name}`, target: "assets" }); setNewFolder(false); say(`Created folder ${name}`); go(`?folder=${encodeURIComponent(name)}`); }} />}
+        onSubmit={async (raw) => { const name = raw.trim().replace(/[/:[\]|*]/g, "-"); const path = folder && !view ? `${folder}/${name}` : name; await repoApi.createNode(`/content/dam/${marketId}/${path}`, "sling:Folder", { "jcr:title": name }, { text: `created asset folder ${path}`, target: "assets" }); setNewFolder(false); say(`Created folder ${name}`); go(`?folder=${encodeURIComponent(path)}`); }} />}
       {toast && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background px-4 py-2.5 rounded-lg text-sm z-50">{toast}</div>}
     </div>
   );

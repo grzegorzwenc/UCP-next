@@ -30,13 +30,27 @@ export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").
 /* ---------------- assets (/content/dam/<market>/<folder>/<file>) ---------------- */
 const toAsset = (n: RepoNode): Asset => ({ a11y: n.properties["ucp:a11y"] !== undefined ? json<Asset["a11y"]>(n.properties["ucp:a11y"], {}) : undefined, id: str(n.properties["ucp:id"], n.name), path: n.path, name: str(n.properties["jcr:title"], n.name), type: (str(n.properties["dam:type"], "file") as AssetType), size: str(n.properties["dam:size"]), folder: str(n.properties["dam:folder"], n.path.split("/").slice(-2, -1)[0]), width: num(n.properties["dam:width"]), height: num(n.properties["dam:height"]), data: n.properties["ucp:data"] as string | undefined, uploaded: str(n.properties["jcr:created"]) || undefined, uploadedBy: str(n.properties["jcr:createdBy"]) || undefined,
   /* files from before publishing existed count as live; new uploads start as drafts */ status: str(n.properties["ucp:status"]) === "draft" ? "draft" : "published", publishedAt: str(n.properties["ucp:publishedAt"]) || undefined, publishedBy: str(n.properties["ucp:publishedBy"]) || undefined });
-export async function listAssets(marketId: string): Promise<Asset[]> { const folders = await kids(PATHS.dam(marketId), 2); return folders.flatMap((f) => (f.children ?? []).filter((c) => c.primaryType === "dam:Asset").map(toAsset)); }
-export async function assetFolders(marketId: string): Promise<string[]> { const folders = await kids(PATHS.dam(marketId), 1); return folders.map((f) => f.name); }
+/** Folders nest (`Campaigns/Spring 2026/Hero`): an asset's `folder` is its folder path under the market's DAM root. */
+const DAM_DEPTH = 8;
+const walkDam = (nodes: RepoNode[], at: string, out: { folders: string[]; assets: Asset[] }) => {
+  for (const n of nodes) {
+    if (n.primaryType === "dam:Asset") { if (at) out.assets.push({ ...toAsset(n), folder: at }); continue; }
+    if (n.name === "jcr:content" || n.primaryType === "nt:file") continue;
+    const rel = at ? `${at}/${n.name}` : n.name; out.folders.push(rel); walkDam(n.children ?? [], rel, out);
+  }
+  return out;
+};
+const damTree = async (marketId: string) => walkDam(await kids(PATHS.dam(marketId), DAM_DEPTH), "", { folders: [], assets: [] });
+export async function listAssets(marketId: string): Promise<Asset[]> { return (await damTree(marketId)).assets; }
+export async function assetFolders(marketId: string): Promise<string[]> { return (await damTree(marketId)).folders; }
+/** A safe folder path from user input or a dropped directory: no empty, "." or ".." segments, at most DAM_DEPTH - 1 deep. */
+export const cleanFolder = (f: string) => f.split("/").map((x) => x.trim().replace(/[:[\]|*]/g, "-")).filter((x) => x && x !== "." && x !== "..").slice(0, DAM_DEPTH - 1).join("/");
 export async function createAsset(marketId: string, a: { name: string; type: AssetType; size: string; folder: string; width?: number; height?: number; data?: string; by: string }): Promise<Asset> {
-  const folderPath = `${PATHS.dam(marketId)}/${a.folder}`; if (!(await repo().getNode(folderPath, 0))) await repo().createNode(folderPath, "sling:Folder", { "jcr:title": a.folder });
+  const folder = cleanFolder(a.folder) || "Uploads"; let folderPath = PATHS.dam(marketId);
+  for (const seg of folder.split("/")) { folderPath += `/${seg}`; if (!(await repo().getNode(folderPath, 0))) await repo().createNode(folderPath, "sling:Folder", { "jcr:title": seg }); }
   let name = a.name; let i = 1; while (await repo().getNode(`${folderPath}/${name}`, 0)) { const m = a.name.match(/^(.*?)(\.[^.]+)?$/); name = `${m![1]}-${++i}${m![2] ?? ""}`; }
   const id = slug(name.replace(/\.[^.]+$/, "")) + "-" + Math.random().toString(36).slice(2, 6);
-  const n = await repo().createNode(`${folderPath}/${name}`, "dam:Asset", { "jcr:title": name, "ucp:id": id, "dam:type": a.type, "dam:size": a.size, "dam:width": a.width, "dam:height": a.height, "dam:folder": a.folder, "ucp:data": a.data, "jcr:createdBy": a.by, "ucp:status": "draft" });
+  const n = await repo().createNode(`${folderPath}/${name}`, "dam:Asset", { "jcr:title": name, "ucp:id": id, "dam:type": a.type, "dam:size": a.size, "dam:width": a.width, "dam:height": a.height, "dam:folder": folder, "ucp:data": a.data, "jcr:createdBy": a.by, "ucp:status": "draft" });
   return toAsset(n);
 }
 export async function assetUsage(marketId: string, all?: PageSummary[]): Promise<Record<string, PageSummary[]>> {
