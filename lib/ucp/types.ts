@@ -8,7 +8,7 @@ export type AssetA11y = { alt?: Record<string, string>; decorative?: boolean; lo
 export type Asset = { a11y?: AssetA11y; id: string; path: string; name: string; type: AssetType; size: string; folder: string; width?: number; height?: number; data?: string; uploaded?: string; uploadedBy?: string;
   /** files go live separately from pages: a page can only be published once the files it uses are */ status: "draft" | "published"; publishedAt?: string; publishedBy?: string;
   /** Publish with approval: one person or group approves, then the person who asked publishes it */ approval?: AssetApproval; /** archived: out of the library, restorable */ archived?: boolean };
-export type AssetApproval = { state: "waiting" | "approved" | "rejected"; approver: { kind: "group" | "person"; name: string; id?: string; members: string[] }; by: string; at: string; note?: string; decidedBy?: string; decidedAt?: string; reason?: string };
+export type AssetApproval = { /** what is being approved; default publish */ kind?: "publish" | "unpublish"; state: "waiting" | "approved" | "rejected"; approver: { kind: "group" | "person"; name: string; id?: string; members: string[] }; by: string; at: string; note?: string; decidedBy?: string; decidedAt?: string; reason?: string };
 
 export type Role = "author" | "reviewer" | "publisher" | "admin" | "viewer";
 export type PermKey = "read" | "edit" | "review" | "publish" | "manage";
@@ -48,6 +48,8 @@ export type ReviewerOption = { id: string; name: string; team: string; activeRev
 export type Notification = { text: string; when: string; target?: string; level?: string };
 
 /** Review chain: the business review as ordered steps (a group — anyone in it or chosen people — or one person). */
+/** Unpublish with approval, on a page: who approves, why, and optionally when it goes offline. */
+export type UnpublishRequest = { approver: { kind: "group" | "person"; name: string; id?: string; members: string[] }; by: string; at: string; reason: string; when?: string };
 export type ChainStep = { kind: "group" | "person"; name: string; id?: string; members: { id: string; name: string }[]; mode: "anyone" | "people"; people: string[] };
 export type ReviewChain = { steps: ChainStep[]; step: number; note?: string; by: string; at: string; history: { step: number; who: string; decision: "approve" | "changes"; note?: string; at: string }[] };
 /** Who may decide a step. */

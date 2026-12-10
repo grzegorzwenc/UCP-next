@@ -1,18 +1,18 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Ellipsis, ShieldCheck, Zap, Users, User as UserIcon } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, Ellipsis, ShieldCheck, Zap } from "lucide-react";
+import { ApproverPicker, type Approver } from "@/components/ui/ApproverPicker";
 import { ModalShell, Err } from "@/components/models/ModalShell";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { ucpApi } from "@/lib/api";
 import { errorText as errText } from "@/lib/api/errors";
-import type { Asset, AssetApproval } from "@/lib/ucp/types";
+import type { Asset } from "@/lib/ucp/types";
 
 /**
  * Publishing a file: "Publish… ▾" offers Publish with approval (one person or group approves, then
  * the person who asked publishes it) or Quick publish (publishers only, a note, marked in the Audit
  * log). A live file is not deleted: Unpublish first, then Delete offers Archive or Delete for good.
  */
-type Approvers = { groups: { name: string; members: { id: string; name: string }[] }[]; people: { id: string; name: string; team?: string }[] };
 
 export function PublishMenu({ canPublish, busy, onApproval, onQuick }: { canPublish: boolean; busy: boolean; onApproval: () => void; onQuick: () => void }) {
   return <DropdownMenu>
@@ -35,29 +35,26 @@ export function MoreMenu({ items }: { items: { label: string; onClick: () => voi
 
 /** Ask one person or one group to approve the file. */
 export function RequestApprovalDialog({ marketId, asset, onClose, onDone }: { marketId: string; asset: Asset; onClose: () => void; onDone: (a: Asset) => void }) {
-  const [list, setList] = useState<Approvers | null>(null); const [q, setQ] = useState(""); const [note, setNote] = useState("");
-  const [pick, setPick] = useState<AssetApproval["approver"] | null>(null); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
-  useEffect(() => { ucpApi.assetApprovers(marketId).then(setList, (e) => setErr(errText(e))); }, [marketId]);
-  const opts = useMemo(() => { if (!list) return []; const m = (s: string) => s.toLowerCase().includes(q.trim().toLowerCase());
-    return [...list.groups.filter((g) => m(g.name)).map((g) => ({ kind: "group" as const, name: g.name, members: g.members.map((x) => x.id), note: `${g.members.length} people · anyone can approve` })),
-      ...list.people.filter((p) => m(p.name)).map((p) => ({ kind: "person" as const, name: p.name, id: p.id, members: [p.id], note: p.team ?? "" }))]; }, [list, q]);
+  const [note, setNote] = useState(""); const [pick, setPick] = useState<Approver | null>(null); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const send = async () => { if (!pick) return; setBusy(true); setErr(null); try { onDone(await ucpApi.assetApproval(marketId, asset.id, { action: "request", approver: pick, note })); } catch (e) { setErr(errText(e)); setBusy(false); } };
   return <ModalShell title="Publish with approval" subtitle={asset.name} width={520} onClose={onClose}
     footer={<><button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Cancel</button><button type="button" className="btn btn-sm btn-primary" disabled={!pick || busy} onClick={send}>{busy ? "Sending…" : pick ? `Ask ${pick.name}` : "Ask for approval"}</button></>}>
     <p className="text-sm text-ink-2 mb-3">Choose who approves it. When they do, you are told and you publish it with <b>Publish now</b>.</p>
-    <label className="text-xs font-medium text-ink-2">Who approves it<input className="bdl-field mt-1 w-full" placeholder="Find a group or a person…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
-    <div role="listbox" aria-label="Approvers" className="mt-2 max-h-64 overflow-y-auto rounded-md border border-line">
-      {!list && !err && <p className="p-3 text-xs text-ink-3">Loading…</p>}
-      {list && !opts.length && <p className="p-3 text-xs text-ink-3">Nobody matches “{q}”.</p>}
-      {opts.map((o) => { const on = pick?.name === o.name && pick.kind === o.kind; return <button key={`${o.kind}-${o.name}`} type="button" role="option" aria-selected={on} onClick={() => setPick(o)}
-        className={`flex w-full items-center gap-2.5 border-b border-line px-3 py-2 text-left text-sm last:border-0 ${on ? "bg-brand-soft" : "hover:bg-surface-2"}`}>
-        {o.kind === "group" ? <Users className="size-4 text-ink-3" /> : <UserIcon className="size-4 text-ink-3" />}
-        <span className="min-w-0 flex-1"><span className="block text-ink">{o.name}</span>{o.note && <span className="block text-xs text-ink-3">{o.note}</span>}</span>
-        {on && <span className="text-xs font-medium text-brand-hover">Chosen</span>}</button>; })}
-    </div>
+    <ApproverPicker marketId={marketId} value={pick} onChange={setPick} />
     <label className="mt-3 block text-xs font-medium text-ink-2">Note <span className="font-normal text-ink-3">(optional)</span><textarea rows={2} className="bdl-field mt-1 w-full !h-auto py-1.5" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What it is for, where it will be used…" /></label>
     <Err err={err} />
   </ModalShell>;
+}
+
+/** "Unpublish… ▾": with approval (anyone who edits) or now (publishers, marked in the Audit log). Same for pages and files. */
+export function UnpublishMenu({ canNow, busy, onApproval, onNow, label = "Unpublish…", primary = false }: { canNow: boolean; busy?: boolean; onApproval: () => void; onNow: () => void; label?: string; primary?: boolean }) {
+  return <DropdownMenu>
+    <DropdownMenuTrigger render={<button type="button" className={`btn btn-sm ${primary ? "btn-primary" : "btn-secondary"}`} disabled={busy} />}>{label} <ChevronDown className="size-3.5" /></DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="w-72">
+      <DropdownMenuItem onClick={onApproval} className="items-start"><ShieldCheck className="mt-0.5" /><span><b className="block font-medium">Unpublish with approval</b><span className="text-xs text-ink-3">One person or group approves it, then it goes offline</span></span></DropdownMenuItem>
+      <DropdownMenuItem disabled={!canNow} onClick={onNow} className="items-start"><Zap className="mt-0.5" /><span><b className="block font-medium">Unpublish now</b><span className="text-xs text-ink-3">{canNow ? "Skips the approval · for urgent fixes" : "Publishers only"}</span></span></DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 /** A required note, then straight live. */
@@ -72,17 +69,21 @@ export function AssetQuickPublishDialog({ marketId, asset, onClose, onDone }: { 
   </ModalShell>;
 }
 
-/** Take a live file offline: the pages that use it, a required reason. */
-export function AssetUnpublishDialog({ marketId, asset, used, onClose, onDone }: { marketId: string; asset: Asset; used: { path: string; title: string; status?: string }[]; onClose: () => void; onDone: () => void }) {
-  const [reason, setReason] = useState(""); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
-  const live = used.filter((p) => p.status === "published");
-  const go = async () => { setBusy(true); setErr(null); try { await ucpApi.unpublishAsset(marketId, asset.id, reason); onDone(); } catch (e) { setErr(errText(e)); setBusy(false); } };
-  return <ModalShell title={`Unpublish ${asset.name}?`} subtitle="Visitors will no longer get the file." width={520} onClose={onClose}
-    footer={<><button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Cancel</button><button type="button" className="btn btn-sm btn-primary" disabled={!reason.trim() || busy} onClick={go}>{busy ? "Unpublishing…" : "Unpublish"}</button></>}>
+/** Take a live file offline: the pages that use it, a required reason; with approval, also who approves it. */
+export function AssetUnpublishDialog({ marketId, asset, used, mode, onClose, onDone }: { marketId: string; asset: Asset; used: { path: string; title: string; status?: string }[]; mode: "approval" | "now"; onClose: () => void; onDone: (asked?: string) => void }) {
+  const [reason, setReason] = useState(""); const [pick, setPick] = useState<Approver | null>(null); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const live = used.filter((p) => p.status === "published"); const ask = mode === "approval";
+  const go = async () => { setBusy(true); setErr(null); try {
+    if (ask) { await ucpApi.assetApproval(marketId, asset.id, { action: "request", approver: pick!, note: reason, kind: "unpublish" }); onDone(pick!.name); }
+    else { await ucpApi.unpublishAsset(marketId, asset.id, reason); onDone(); } } catch (e) { setErr(errText(e)); setBusy(false); } };
+  return <ModalShell title={ask ? `Unpublish ${asset.name} with approval` : `Unpublish ${asset.name} now`} subtitle={ask ? "It stays live until they approve, then it goes offline." : "Visitors will no longer get the file."} width={520} onClose={onClose}
+    footer={<><button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Cancel</button><button type="button" className="btn btn-sm btn-primary" disabled={!reason.trim() || (ask && !pick) || busy} onClick={go}>{busy ? "Working…" : ask ? (pick ? `Ask ${pick.name}` : "Ask for approval") : "Unpublish now"}</button></>}>
+    {!ask && <p className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink">The approval is skipped. It goes offline straight away and is marked in the Audit log.</p>}
     {live.length ? <div className="mb-3 rounded-md border border-crit/40 bg-crit-soft px-3 py-2 text-xs text-ink"><b className="text-crit">Used on {live.length} live page{live.length === 1 ? "" : "s"}.</b> They will show a broken image or link until it is replaced.
       <ul className="mt-1.5 list-disc ps-4">{live.slice(0, 6).map((p) => <li key={p.path}>{p.title}</li>)}{live.length > 6 && <li>and {live.length - 6} more</li>}</ul></div>
       : <p className="mb-3 text-sm text-ink-2">No live page uses it.</p>}
-    <label className="text-xs font-medium text-ink-2">Why it goes offline<textarea rows={2} autoFocus className="bdl-field mt-1 w-full !h-auto py-1.5" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Out-of-date terms" /></label>
+    {ask && <div className="mb-3"><ApproverPicker marketId={marketId} value={pick} onChange={setPick} /></div>}
+    <label className="block text-xs font-medium text-ink-2">Why it goes offline<textarea rows={2} className="bdl-field mt-1 w-full !h-auto py-1.5" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Out-of-date terms" /></label>
     <Err err={err} />
   </ModalShell>;
 }
@@ -108,10 +109,11 @@ export function ApprovalBox({ asset, meId, isAdmin, names, busy, onApprove, onRe
   const ap = asset.approval; const [rejecting, setRejecting] = useState(false); const [reason, setReason] = useState("");
   if (!ap) return null;
   const decider = isAdmin || ap.approver.members.includes(meId);
+  if (ap.state === "approved" && ap.kind === "unpublish") return null;
   if (ap.state === "approved") return <div className="rounded-md border border-good/40 bg-good-soft px-3 py-2 text-xs text-ink"><b>Approved</b> by {names(ap.decidedBy ?? "")}. {ap.by === meId ? "You can publish it now." : `${names(ap.by)} can publish it now.`}</div>;
-  if (ap.state === "rejected") return <div className="rounded-md border border-crit/40 bg-crit-soft px-3 py-2 text-xs text-ink"><b className="text-crit">Not approved</b> by {names(ap.decidedBy ?? "")}: {ap.reason}</div>;
+  if (ap.state === "rejected") return <div className="rounded-md border border-crit/40 bg-crit-soft px-3 py-2 text-xs text-ink"><b className="text-crit">Not approved{ap.kind === "unpublish" ? " to take offline" : ""}</b> by {names(ap.decidedBy ?? "")}: {ap.reason}</div>;
   return <div className="rounded-md border border-warn/50 bg-warn-soft px-3 py-2.5 text-xs text-ink">
-    <b>Waiting for {ap.approver.name}</b> · asked by {names(ap.by)}{ap.note ? <span className="mt-1 block text-ink-2">“{ap.note}”</span> : null}
+    <b>Waiting for {ap.approver.name}</b>{ap.kind === "unpublish" ? " to approve taking it offline" : ""} · asked by {names(ap.by)}{ap.note ? <span className="mt-1 block text-ink-2">“{ap.note}”</span> : null}
     {decider && !rejecting && <div className="mt-2 flex gap-1.5"><button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={onApprove}>Approve</button><button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={() => setRejecting(true)}>Not approved…</button></div>}
     {decider && rejecting && <div className="mt-2 grid gap-1.5"><textarea rows={2} autoFocus aria-label="Why not" className="bdl-field !h-auto w-full py-1.5" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What needs to change" />
       <div className="flex gap-1.5"><button type="button" className="btn btn-sm btn-primary" disabled={!reason.trim() || busy} onClick={() => onReject(reason)}>Send back</button><button type="button" className="btn btn-sm btn-secondary" onClick={() => setRejecting(false)}>Cancel</button></div></div>}

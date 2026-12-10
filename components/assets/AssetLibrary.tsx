@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { Asset, AssetA11y } from "@/lib/ucp/types";
 import { a11yGaps } from "@/lib/ucp/schema";
 import { A11yPanel } from "./A11yPanel";
-import { PublishMenu, MoreMenu, RequestApprovalDialog, AssetQuickPublishDialog, AssetUnpublishDialog, AssetDeleteDialog, ApprovalBox } from "./AssetWorkflow";
+import { PublishMenu, UnpublishMenu, MoreMenu, RequestApprovalDialog, AssetQuickPublishDialog, AssetUnpublishDialog, AssetDeleteDialog, ApprovalBox } from "./AssetWorkflow";
 import { repoApi, ucpApi, ApiError } from "@/lib/api";
 import { errorText as errText } from "@/lib/api/errors";
 import { useSession } from "@/components/shell/Session";
@@ -120,7 +120,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
   const [details, setDetails] = useState<"view" | "edit" | null>(open ? "view" : null);
   const [toast, setToast] = useState<string | null>(null); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState<string | null>(null);
   const [newFolder, setNewFolder] = useState(false);
-  /** the publishing dialogs of the open file */ const [flow, setFlow] = useState<null | "approval" | "quick" | "unpublish" | "delete">(null);
+  /** the publishing dialogs of the open file */ const [flow, setFlow] = useState<null | "approval" | "quick" | "unpublish" | "unpublish-now" | "delete">(null);
   const [sort, setSort] = useState<Sort>({ id: "name", desc: false });
   const [drag, setDrag] = useState(false);
   const uplRef = useRef<HTMLInputElement>(null); const dirRef = useRef<HTMLInputElement>(null); const replRef = useRef<HTMLInputElement>(null);
@@ -363,7 +363,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                 <dt>Size</dt><dd className="tabular-nums">{a.size}</dd>
                 {a.width && a.height ? <><dt>Dimensions</dt><dd className="tabular-nums">{a.width} × {a.height} px</dd></> : null}
                 <dt>Folder</dt><dd>{a.folder}</dd>
-                <dt>Status</dt><dd>{a.status === "published" ? <>Published{a.publishedAt ? ` ${when(a.publishedAt)}` : ""}{a.publishedBy ? ` by ${who(a.publishedBy)}` : ""}</> : a.archived ? "Archived" : a.approval?.state === "waiting" ? "Waiting for approval" : "Not published"}</dd>
+                <dt>Status</dt><dd>{a.status === "published" && a.approval?.state === "waiting" && a.approval.kind === "unpublish" ? <>Live · waiting for approval to go offline</> : a.status === "published" ? <>Published{a.publishedAt ? ` ${when(a.publishedAt)}` : ""}{a.publishedBy ? ` by ${who(a.publishedBy)}` : ""}</> : a.archived ? "Archived" : a.approval?.state === "waiting" ? "Waiting for approval" : "Not published"}</dd>
                 {a.uploadedBy && <><dt>Uploaded by</dt><dd>{who(a.uploadedBy)}</dd></>}
                 {a.uploaded && <><dt>Uploaded</dt><dd>{when(a.uploaded)}</dd></>}
               </dl>
@@ -387,9 +387,9 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                   onClick: () => { if (a.archived) { const x = a; run("archive", async () => { await ucpApi.archiveAsset(marketId, x.id, false); say(`Restored ${x.name}`); }); } else setFlow("delete"); } }] : []),
               ]} /></span>
               {a.archived ? null
-                : a.status === "published" ? (canPublish && <button className="btn btn-sm btn-secondary" disabled={!!busy} onClick={() => setFlow("unpublish")}>Unpublish…</button>)
-                : a.approval?.state === "approved" && (a.approval.by === user.id || canPublish) ? <button className="btn btn-sm btn-primary" disabled={!!busy} onClick={() => { const x = a; run("publish", async () => { await ucpApi.publishAssets(marketId, [x.id]); say(`Published ${x.name}`); }); }}>{busy === "publish" ? "Publishing…" : "Publish now"}</button>
                 : a.approval?.state === "waiting" ? <span className="text-xs text-ink-3">Waiting for {a.approval.approver.name}</span>
+                : a.status === "published" ? (canEdit && <UnpublishMenu canNow={canPublish} busy={!!busy} onApproval={() => setFlow("unpublish")} onNow={() => setFlow("unpublish-now")} />)
+                : a.approval?.state === "approved" && (a.approval.by === user.id || canPublish) ? <button className="btn btn-sm btn-primary" disabled={!!busy} onClick={() => { const x = a; run("publish", async () => { await ucpApi.publishAssets(marketId, [x.id]); say(`Published ${x.name}`); }); }}>{busy === "publish" ? "Publishing…" : "Publish now"}</button>
                 : canEdit && <PublishMenu canPublish={canPublish} busy={!!busy} onApproval={() => setFlow("approval")} onQuick={() => setFlow("quick")} />}
             </div>
           </SheetContent>
@@ -398,7 +398,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
 
       {a && flow === "approval" && <RequestApprovalDialog marketId={marketId} asset={a} onClose={() => setFlow(null)} onDone={(x) => { setFlow(null); say(`Asked ${x.approval?.approver.name} to approve ${x.name}`); router.refresh(); }} />}
       {a && flow === "quick" && <AssetQuickPublishDialog marketId={marketId} asset={a} onClose={() => setFlow(null)} onDone={() => { setFlow(null); say(`Published ${a.name} · approval skipped`); router.refresh(); }} />}
-      {a && flow === "unpublish" && <AssetUnpublishDialog marketId={marketId} asset={a} used={used} onClose={() => setFlow(null)} onDone={() => { setFlow(null); say(`Unpublished ${a.name}`); router.refresh(); }} />}
+      {a && (flow === "unpublish" || flow === "unpublish-now") && <AssetUnpublishDialog marketId={marketId} asset={a} used={used} mode={flow === "unpublish" ? "approval" : "now"} onClose={() => setFlow(null)} onDone={(asked) => { setFlow(null); say(asked ? `Asked ${asked} to approve taking ${a.name} offline` : `Unpublished ${a.name}`); router.refresh(); }} />}
       {a && flow === "delete" && <AssetDeleteDialog asset={a} used={used.length} onClose={() => setFlow(null)}
         onArchive={async () => { await ucpApi.archiveAsset(marketId, a.id, true); setFlow(null); setSel(null); say(`Archived ${a.name}`); router.refresh(); }}
         onDelete={async () => { await repoApi.deleteNode(a.path, { text: `deleted ${a.name}`, target: "assets" }); setFlow(null); setSel(null); say(`Deleted ${a.name}`); router.refresh(); }} />}

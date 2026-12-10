@@ -2,7 +2,7 @@ import "server-only";
 import { repo } from "@/lib/repo";
 import type { RepoNode, PageSummary, NodeProps } from "@/lib/repo";
 import { PATHS } from "@/lib/ucp/paths";
-import type { Asset, AssetApproval, AssetType, AuditEvent, AuditType, Bindings, Entity, EntityValues, FormDef, Model, ModelField, ModelVersion, Notification, Perms, ReviewerOption, Role, Task, TaskKind, Template, User } from "@/lib/ucp/types";
+import type { Asset, AssetApproval, AssetType, UnpublishRequest, AuditEvent, AuditType, Bindings, Entity, EntityValues, FormDef, Model, ModelField, ModelVersion, Notification, Perms, ReviewerOption, Role, Task, TaskKind, Template, User } from "@/lib/ucp/types";
 import type { ResolvedEntities } from "@/lib/ucp/tokens";
 import { bindingsOf } from "@/lib/ucp/tokens";
 import { byOrder, sharedFields } from "@/lib/ucp/schema";
@@ -72,12 +72,13 @@ export async function publishAssets(marketId: string, ids: string[], u: User): P
    same as for pages: publishers only, a note, marked in the Audit log. A live file cannot be deleted
    until it is unpublished; Delete offers Archive (restorable) or Delete for good. */
 const assetById = async (marketId: string, id: string) => { const a = (await listAssets(marketId)).find((x) => x.id === id); if (!a) throw new RepoError(404, "File not found", id); return a; };
-export async function requestAssetApproval(marketId: string, id: string, approver: AssetApproval["approver"], note: string, u: User): Promise<Asset> {
-  const a = await assetById(marketId, id); if (a.status === "published") throw new RepoError(409, "Already live", id);
+export async function requestAssetApproval(marketId: string, id: string, approver: AssetApproval["approver"], note: string, u: User, kind: "publish" | "unpublish" = "publish"): Promise<Asset> {
+  const a = await assetById(marketId, id); if (kind === "publish" && a.status === "published") throw new RepoError(409, "Already live", id);
+  if (kind === "unpublish" && a.status !== "published") throw new RepoError(409, "Not live", id); if (kind === "unpublish" && !note.trim()) throw new RepoError(400, "Say why it goes offline");
   if (!approver?.name || !approver.members?.length) throw new RepoError(400, "Choose who approves it");
-  const ap: AssetApproval = { state: "waiting", approver: { kind: approver.kind === "group" ? "group" : "person", name: approver.name, id: approver.id, members: approver.members }, by: u.id, at: new Date().toISOString(), note: note.trim() || undefined };
+  const ap: AssetApproval = { kind, state: "waiting", approver: { kind: approver.kind === "group" ? "group" : "person", name: approver.name, id: approver.id, members: approver.members }, by: u.id, at: new Date().toISOString(), note: note.trim() || undefined };
   await repo().setProps(a.path, { "ucp:approval": JSON.stringify(ap) });
-  await logEvent(marketId, { type: "publishing", who: u.id, text: `asked ${ap.approver.name} to approve the file ${a.name}`, target: "assets" });
+  await logEvent(marketId, { type: "publishing", who: u.id, text: kind === "unpublish" ? `asked ${ap.approver.name} to approve taking the file ${a.name} offline · ${ap.note}` : `asked ${ap.approver.name} to approve the file ${a.name}`, target: "assets" });
   return { ...a, approval: ap };
 }
 export async function decideAssetApproval(marketId: string, id: string, decision: "approve" | "reject" | "withdraw", reason: string, u: User): Promise<Asset> {
@@ -85,9 +86,14 @@ export async function decideAssetApproval(marketId: string, id: string, decision
   if (decision === "withdraw") { if (ap.by !== u.id && u.role !== "admin") throw new RepoError(403, "Only the person who asked can withdraw it"); await repo().setProps(a.path, { "ucp:approval": null }); await logEvent(marketId, { type: "publishing", who: u.id, text: `withdrew the approval request for ${a.name}`, target: "assets" }); return { ...a, approval: undefined }; }
   if (!(u.role === "admin" || ap.approver.members.includes(u.id))) throw new RepoError(403, `Waiting for ${ap.approver.name}`);
   if (decision === "reject" && !reason.trim()) throw new RepoError(400, "Say why");
+  if (decision === "approve" && ap.kind === "unpublish") {
+    await repo().setProps(a.path, { "ucp:status": "draft", "ucp:publishedAt": null, "ucp:publishedBy": null, "ucp:approval": null });
+    await logEvent(marketId, { type: "publishing", who: u.id, text: `approved taking the file ${a.name} offline · ${ap.note ?? ""}`, target: "assets" });
+    return { ...a, status: "draft", publishedAt: undefined, publishedBy: undefined, approval: undefined };
+  }
   const next: AssetApproval = { ...ap, state: decision === "approve" ? "approved" : "rejected", decidedBy: u.id, decidedAt: new Date().toISOString(), reason: reason.trim() || undefined };
   await repo().setProps(a.path, { "ucp:approval": JSON.stringify(next) });
-  await logEvent(marketId, { type: "publishing", who: u.id, text: decision === "approve" ? `approved the file ${a.name} · ${await userName(ap.by)} can publish it` : `did not approve the file ${a.name}: ${reason.trim()}`, target: "assets" });
+  await logEvent(marketId, { type: "publishing", who: u.id, text: decision === "approve" ? `approved the file ${a.name} · ${await userName(ap.by)} can publish it` : `did not approve ${ap.kind === "unpublish" ? "taking offline " : ""}the file ${a.name}: ${reason.trim()}`, target: "assets" });
   return { ...a, approval: next };
 }
 export async function clearAssetApproval(path: string) { await repo().setProps(path, { "ucp:approval": null }); }
@@ -103,7 +109,7 @@ export async function unpublishAsset(marketId: string, id: string, reason: strin
   const mk = marketOf(marketId); if (!can(u, "publish", mk.root, mk.root)) throw new RepoError(403, "You don't have Publish"); if (!reason.trim()) throw new RepoError(400, "Say why it goes offline");
   const a = await assetById(marketId, id); if (a.status !== "published") throw new RepoError(409, "Not live", id);
   await repo().setProps(a.path, { "ucp:status": "draft", "ucp:publishedAt": null, "ucp:publishedBy": null, "ucp:approval": null });
-  await logEvent(marketId, { type: "publishing", who: u.id, text: `unpublished the file ${a.name} · ${reason.trim()}`, target: "assets" });
+  await logEvent(marketId, { type: "publishing", who: u.id, text: `unpublished the file ${a.name} · ${reason.trim()} · approval skipped`, target: "assets" });
   return { ...a, status: "draft", publishedAt: undefined, publishedBy: undefined, approval: undefined };
 }
 export async function archiveAsset(marketId: string, id: string, archived: boolean, u: User): Promise<void> {
@@ -783,8 +789,49 @@ export async function unpublishPages(marketId: string, paths: string[], opts: { 
       await repo().setProps(`${path}/jcr:content`, { "ucp:unpublishAt": at!.toISOString(), "ucp:unpublishReason": why, "ucp:unpublishBy": u.id });
       await logEvent(marketId, { type: "publishing", who: u.id, text: `scheduled ${pg.title} to go offline on ${at!.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/London" })} · ${why}`, target: path });
       out.push({ ...r, ok: true, status: "published", at: at!.toISOString() });
-    } else { await takeOffline(marketId, path, pg.title, why, u.id); out.push({ ...r, ok: true, status: "draft" }); }
+    } else { await takeOffline(marketId, path, pg.title, `${why} · approval skipped`, u.id); out.push({ ...r, ok: true, status: "draft" }); }
   }
+  return out;
+}
+/* Unpublish with approval: the request sits on the page until one of the approvers decides. Approve takes
+   it offline now (or schedules it for the date asked); Not approved needs a reason and leaves it live. */
+export async function requestUnpublish(marketId: string, paths: string[], approver: UnpublishRequest["approver"], reason: string, when: string | undefined, u: User): Promise<UnpublishResult[]> {
+  const mk = marketOf(marketId); if (!approver?.name || !approver.members?.length) throw new RepoError(400, "Choose who approves it"); if (!reason.trim()) throw new RepoError(400, "Say why the page goes offline");
+  const at = when ? new Date(when) : undefined; if (at && isNaN(at.getTime())) throw new RepoError(400, "That date is not valid", when);
+  const out: UnpublishResult[] = [];
+  for (const path of [...new Set(paths)]) {
+    const pg = await repo().getPage(path).catch(() => undefined); if (!pg) { out.push({ path, title: path, ok: false, reason: "Page not found" }); continue; }
+    const r = { path, title: pg.title };
+    if (!can(u, "edit", path, mk.root)) { out.push({ ...r, ok: false, reason: "You can't edit this page" }); continue; }
+    if (pg.status !== "published") { out.push({ ...r, ok: false, reason: "Not live" }); continue; }
+    const req: UnpublishRequest = { approver: { kind: approver.kind === "group" ? "group" : "person", name: approver.name, id: approver.id, members: approver.members }, by: u.id, at: new Date().toISOString(), reason: reason.trim(), when: at?.toISOString() };
+    await repo().setProps(`${path}/jcr:content`, { "ucp:unpublishRequest": JSON.stringify(req) });
+    await logEvent(marketId, { type: "publishing", who: u.id, text: `asked ${req.approver.name} to approve taking ${pg.title} offline · ${req.reason}`, target: path });
+    out.push({ ...r, ok: true, status: "published" });
+  }
+  return out;
+}
+export const unpublishRequestOf = (meta: Record<string, unknown> | undefined) => json<UnpublishRequest | undefined>(meta?.["ucp:unpublishRequest"], undefined);
+export async function decideUnpublish(marketId: string, path: string, decision: "approve" | "reject" | "withdraw", note: string, u: User): Promise<{ status: string; at?: string }> {
+  const pg = await repo().getPage(path).catch(() => undefined); if (!pg) throw new RepoError(404, "Page not found", path);
+  const req = unpublishRequestOf(pg.meta); if (!req) throw new RepoError(409, "Nothing is waiting for approval", path);
+  const clear = () => repo().setProps(`${path}/jcr:content`, { "ucp:unpublishRequest": null });
+  if (decision === "withdraw") { if (req.by !== u.id && u.role !== "admin") throw new RepoError(403, "Only the person who asked can withdraw it"); await clear(); await logEvent(marketId, { type: "publishing", who: u.id, text: `withdrew the request to take ${pg.title} offline`, target: path }); return { status: pg.status }; }
+  if (!(u.role === "admin" || req.approver.members.includes(u.id))) throw new RepoError(403, `Waiting for ${req.approver.name}`);
+  if (decision === "reject") { if (!note.trim()) throw new RepoError(400, "Say why"); await clear(); await addComment(path, u, `Not approved to take offline: ${note.trim()}`); await logEvent(marketId, { type: "publishing", who: u.id, text: `did not approve taking ${pg.title} offline: ${note.trim()}`, target: path }); return { status: pg.status }; }
+  await clear(); const why = `${req.reason} · approved by ${u.name}`;
+  if (req.when && Date.parse(req.when) > Date.now() + 60_000) {
+    await repo().setProps(`${path}/jcr:content`, { "ucp:unpublishAt": req.when, "ucp:unpublishReason": why, "ucp:unpublishBy": req.by });
+    await logEvent(marketId, { type: "publishing", who: u.id, text: `approved taking ${pg.title} offline on ${new Date(req.when).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/London" })}`, target: path });
+    return { status: "published", at: req.when };
+  }
+  await takeOffline(marketId, path, pg.title, why, u.id); return { status: "draft" };
+}
+/** Pages waiting for an unpublish approval that concern this person (approver, the one who asked, or admin). */
+export async function unpublishApprovalTasks(marketId: string, u: User): Promise<{ path: string; title: string; req: UnpublishRequest; byName: string }[]> {
+  const mk = marketOf(marketId); const out: { path: string; title: string; req: UnpublishRequest; byName: string }[] = [];
+  for (const p of await allPages(mk.root).catch(() => [])) { const req = unpublishRequestOf(p.meta); if (!req || p.status !== "published") continue;
+    if (u.role === "admin" || req.approver.members.includes(u.id) || req.by === u.id) out.push({ path: p.path, title: p.title, req, byName: await userName(req.by) }); }
   return out;
 }
 async function takeOffline(marketId: string, path: string, title: string, why: string, who: string) {

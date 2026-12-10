@@ -21,8 +21,10 @@ import { MARKETS, market as marketById, env as envById } from "@/lib/markets";
 export type PublishedItem = { path: string; title: string; when?: string; who?: string; whoId?: string };
 type View = "all" | "backlog" | "mine" | "inreview" | "sendbiz" | "bizwait" | "bizreview" | "ready" | "published";
 /** A file waiting for approval (Publish with approval on an asset). */
-export type AssetTask = { id: string; name: string; type: string; thumb?: string; market: string; by: string; byName: string; approver: string; deciders: string[]; note?: string; at: string };
-type Props = { marketId: string; envId: string; tasks: Task[]; published: PublishedItem[]; files?: AssetTask[]; view: string };
+export type AssetTask = { id: string; name: string; type: string; thumb?: string; market: string; kind: "publish" | "unpublish"; by: string; byName: string; approver: string; deciders: string[]; note?: string; at: string };
+/** A live page someone asked to take offline (Unpublish with approval). */
+export type UnpublishTask = { path: string; title: string; market: string; by: string; byName: string; approver: string; deciders: string[]; reason: string; when?: string };
+type Props = { marketId: string; envId: string; tasks: Task[]; published: PublishedItem[]; files?: AssetTask[]; offline?: UnpublishTask[]; view: string };
 
 /** Due chip copy: overdueDays > 0 = overdue, 0 = today, -1 = tomorrow, else the date. */
 export function dueLabel(t: Task): { t: string; c: "crit" | "warn" | "" } {
@@ -71,7 +73,8 @@ const VIEWS: { id: View; label: string; empty: string; of: (t: Task, me: string)
  * My tasks: pages by stage of the review flow — Backlog · Ready for review · In review · Reviewed by author / Send to business review · In business review · Ready for publish · Published.
  * Every row has the one action that moves the page on (for the person who may do it), across all markets.
  */
-export function Tasks({ marketId, envId, tasks, published, files = [], view: view0 }: Props) {
+export function Tasks({ marketId, envId, tasks, published, files = [], offline = [], view: view0 }: Props) {
+  const [rejecting, setRejecting] = useState<string | null>(null); const [rejectWhy, setRejectWhy] = useState("");
   const [kinds, setKinds] = useState<"all" | "pages" | "assets">("all");
   const router = useRouter(); const { can, user } = useSession(); const isAdmin = user.role === "admin" || !!user.perms.root?.manage;
   const [view, setView] = useState<View>(() => (VIEWS.some((v) => v.id === view0) ? view0 as View : "all"));
@@ -91,7 +94,12 @@ export function Tasks({ marketId, envId, tasks, published, files = [], view: vie
   const ofMe = isAdmin ? "" : user.id; // site admins may take their own pages from the Backlog (to walk the whole flow), so for them no page counts as "yours as author" here
   const byView = useMemo(() => Object.fromEntries(VIEWS.map((v) => [v.id, tasks.filter((t) => v.of(t, ofMe) && (!onlyMe || t.assignee === user.id)).filter((t) => match(t.page.path, t.page.title, `${t.from} ${t.assigneeName ?? ""}`)).sort((a, b) => (v.id === "all" ? STAGE_ORDER.indexOf(a.page.status) - STAGE_ORDER.indexOf(b.page.status) : 0) || (a.sentAt ?? "").localeCompare(b.sentAt ?? ""))])) as Record<View, Task[]>, [tasks, q, mkt, user.id, onlyMe]); // eslint-disable-line react-hooks/exhaustive-deps
   const pub = useMemo(() => published.filter((p) => (!onlyMe || p.whoId === user.id) && match(p.path, p.title, p.who ?? "")), [published, q, mkt, onlyMe, user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownOffline = offline.filter((f) => (!mkt || f.market === mkt) && (!q || `${f.title} ${f.byName} ${f.approver}`.toLowerCase().includes(q.toLowerCase())) && (!onlyMe || f.deciders.includes(user.id)));
   const shownFiles = files.filter((f) => (!mkt || f.market === mkt) && (!q || `${f.name} ${f.byName} ${f.approver}`.toLowerCase().includes(q.toLowerCase())) && (!onlyMe || f.deciders.includes(user.id)));
+  async function decideOffline(f: UnpublishTask, action: "approve" | "reject" | "withdraw", note?: string) {
+    setBusy(f.path); try { const r = await ucpApi.decideUnpublish(f.market, f.path, action, note); setRejecting(null);
+      setToast(action === "approve" ? (r.status === "draft" ? `${f.title} is offline` : `${f.title} goes offline on ${new Date(r.at!).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`) : action === "reject" ? `${f.title} stays live · ${f.byName} is told` : "Request withdrawn"); router.refresh(); }
+    catch (e) { setToast(errorText(e)); } finally { setBusy(null); } }
   const count = (v: View) => (v === "published" ? (isAdmin ? pub.length : pub.filter((p) => p.whoId === user.id).length) : byView[v].length);
   /* yours = assigned to you or you are the author; in the Backlog, pages you could take */
   const seenSnap = useSyncExternalStore(subscribeSeen, readSeen, () => "[]"); const seen = useMemo(() => new Set<string>(JSON.parse(seenSnap)), [seenSnap]);
@@ -243,16 +251,30 @@ export function Tasks({ marketId, envId, tasks, published, files = [], view: vie
       </div>
 
       {/* files waiting for approval sit above the pages: ASSET rows, "Review file" opens the file */}
-      {kinds !== "pages" && (shownFiles.length ? <section className="mb-4 bg-surface border border-line rounded-xl overflow-hidden" aria-label="Files waiting for approval">
-        <h3 className="px-4 py-2 text-xs uppercase tracking-[.08em] font-medium bg-surface-2 text-ink-3">Files waiting for approval · {shownFiles.length}</h3>
-        {shownFiles.map((f) => { const mine = f.deciders.includes(user.id) || isAdmin; return <div key={f.market + f.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5 text-sm">
+      {/* approvals sit above the pages: unpublish requests (PAGE) and files (ASSET) */}
+      {(() => { const pg = kinds !== "assets" ? shownOffline : []; const fl = kinds !== "pages" ? shownFiles : []; const n = pg.length + fl.length;
+        if (!n) return kinds === "assets" ? empty("No file is waiting for approval.") : null;
+        const tag = (t: string, crit = false) => <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium tracking-[.06em] whitespace-nowrap ${crit ? "border-crit/40 text-crit" : "border-line-2 text-ink-2"}`}>{t}</span>;
+        return <section className="mb-4 bg-surface border border-line rounded-xl overflow-hidden" aria-label="Waiting for approval">
+        <h3 className="px-4 py-2 text-xs uppercase tracking-[.08em] font-medium bg-surface-2 text-ink-3">Waiting for approval · {n}</h3>
+        {pg.map((f) => { const mine = f.deciders.includes(user.id) || isAdmin; const k = f.market + f.path; return <div key={k} className="border-t border-line px-4 py-2.5 text-sm"><div className="flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded bg-surface-3 text-ink-3"><PageIcon /></span>
+          {tag("PAGE")}{tag("UNPUBLISH", true)}
+          <span className="min-w-0 flex-1"><Link href={builderHref(f.path)} className="block truncate text-ink hover:underline">{f.title}</Link><span className="block truncate text-xs text-ink-3">{f.by === user.id ? `You asked ${f.approver}` : `${f.byName} asked ${f.approver}`} · “{f.reason}”{f.when ? ` · offline on ${new Date(f.when).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : ""}</span></span>
+          <span className="hidden text-xs text-ink-3 md:inline">{marketById(f.market).flag} {marketById(f.market).name}</span>
+          {mine && rejecting !== k ? <><button type="button" className="btn btn-sm btn-primary" disabled={!!busy} onClick={() => void decideOffline(f, "approve")}>Approve unpublish</button><button type="button" className="btn btn-sm btn-secondary" disabled={!!busy} onClick={() => { setRejecting(k); setRejectWhy(""); }}>Not approved…</button></>
+            : !mine && f.by === user.id ? <button type="button" className="btn btn-sm btn-secondary" disabled={!!busy} onClick={() => void decideOffline(f, "withdraw")}>Withdraw</button> : null}
+          </div>
+          {rejecting === k && <div className="mt-2 flex items-center gap-2 ps-[52px]"><input autoFocus className="bdl-field flex-1" aria-label="Why not" placeholder="Why it should stay live" value={rejectWhy} onChange={(e) => setRejectWhy(e.target.value)} /><button type="button" className="btn btn-sm btn-primary" disabled={!rejectWhy.trim() || !!busy} onClick={() => void decideOffline(f, "reject", rejectWhy)}>Send back</button><button type="button" className="btn btn-sm btn-secondary" onClick={() => setRejecting(null)}>Cancel</button></div>}
+        </div>; })}
+        {fl.map((f) => { const mine = f.deciders.includes(user.id) || isAdmin; return <div key={f.market + f.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5 text-sm">
           {f.thumb ? <span className="size-10 shrink-0 rounded bg-surface-3 bg-cover bg-center" style={{ backgroundImage: `url(${f.thumb})` }} aria-hidden /> : <span className="grid size-10 shrink-0 place-items-center rounded bg-surface-3 text-[10px] font-medium text-ink-3">{f.type.toUpperCase().slice(0, 3)}</span>}
-          <span className="rounded border border-line-2 px-1.5 py-0.5 text-[10px] font-medium tracking-[.06em] text-ink-2">ASSET</span>
+          {tag("ASSET")}{f.kind === "unpublish" ? tag("UNPUBLISH", true) : tag("PUBLISH")}
           <span className="min-w-0 flex-1"><span className="block truncate text-ink">{f.name}</span><span className="block truncate text-xs text-ink-3">{f.by === user.id ? `You asked ${f.approver}` : `${f.byName} asked ${f.approver}`}{f.note ? ` · “${f.note}”` : ""}</span></span>
           <span className="hidden text-xs text-ink-3 md:inline">{marketById(f.market).flag} {marketById(f.market).name}</span>
           <Link href={`/${f.market}/${envId}/assets?view=waiting&file=${encodeURIComponent(f.id)}`} className={`btn btn-sm ${mine ? "btn-primary" : "btn-secondary"}`}>{mine ? "Review file" : "Open file"}</Link>
         </div>; })}
-      </section> : kinds === "assets" ? empty("No file is waiting for approval.") : null)}
+      </section>; })()}
 
       {/* backlog: one list; other stages: yours on top, other people below (authors only see their own; site admins see everyone) */}
       {kinds === "assets" ? null : view === "all" ? board(VIEWS.filter((v) => v.id !== "all").map((v) => {

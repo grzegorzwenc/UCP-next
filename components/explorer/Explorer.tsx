@@ -58,7 +58,7 @@ type Modal =
   | { kind: "new" } | { kind: "folder" }
   | { kind: "rename"; page: PageSummary } | { kind: "move"; pages: PageSummary[] } | { kind: "copy"; pages: PageSummary[] }
   | { kind: "translate"; pages: PageSummary[] }
-  | { kind: "publish"; pages: PageSummary[] } | { kind: "unpublish"; pages: PageSummary[] };
+  | { kind: "publish"; pages: PageSummary[] } | { kind: "unpublish"; pages: PageSummary[]; how?: "approval" | "now" };
 const isFolder = (p: PageSummary) => p.isFolder;
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const PAGE = 50;
@@ -91,7 +91,9 @@ function FolderSelect({ value, onChange, root, marketName, tree, rel, exclude = 
 }
 
 /* ---------------- row actions menu ---------------- */
-type RowAction = "open" | "preview" | "copyurl" | "rename" | "move" | "duplicate" | "unpublish" | "archive" | "delete";
+/** a pending "Unpublish with approval" on the page */
+const reqOf = (p: PageSummary) => { try { const r = JSON.parse(String(p.meta?.["ucp:unpublishRequest"] ?? "")); return r?.approver ? { approver: String(r.approver.name), by: String(r.by) } : undefined; } catch { return undefined; } };
+type RowAction = "open" | "preview" | "copyurl" | "rename" | "move" | "duplicate" | "unpublish" | "unpublishnow" | "archive" | "delete";
 /**
  * One corner menu per page, ported from their `pages/page-menu.svelte`: the three everyday
  * actions first, then the structural ones, then Delete on its own — each with its icon, which the
@@ -117,7 +119,9 @@ function RowMenu({ page, canEdit, canPublish = false, onAction }: { page: PageSu
           <DropdownMenuItem onClick={go("duplicate")}><Copy />Duplicate</DropdownMenuItem>
           <DropdownMenuItem onClick={go("move")}><FolderInput />Move to…</DropdownMenuItem>
           <DropdownMenuSeparator />
-          {canPublish && page.status === "published" && <DropdownMenuItem onClick={go("unpublish")}><EyeOffIcon className="size-4" />{page.meta?.["ucp:unpublishAt"] ? "Unpublish (scheduled)…" : "Unpublish…"}</DropdownMenuItem>}
+          {canEdit && page.status === "published" && (page.meta?.["ucp:unpublishRequest"] ? <DropdownMenuItem disabled><EyeOffIcon className="size-4" />Unpublish · waiting for approval</DropdownMenuItem>
+            : <><DropdownMenuItem onClick={go("unpublish")}><EyeOffIcon className="size-4" />{page.meta?.["ucp:unpublishAt"] ? "Unpublish (scheduled)…" : "Unpublish with approval…"}</DropdownMenuItem>
+              {canPublish && <DropdownMenuItem onClick={go("unpublishnow")}><EyeOffIcon className="size-4" />Unpublish now…</DropdownMenuItem>}</>)}
           <DropdownMenuItem onClick={go("archive")}><Archive />Archive</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={go("delete")}><Trash2 />Delete</DropdownMenuItem>
         </> : <>
@@ -490,7 +494,8 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
     if (a === "open") router.push(p.isFolder ? `${base}/${section}${rel(p.path)}` : `${base}/page${erel(p.path)}`);
     else if (a === "preview") window.open(`${base}/page${erel(p.path)}?preview=1`, "_blank", "noopener");
     else if (a === "copyurl") void copyUrl(p);
-    else if (a === "unpublish") setModal({ kind: "unpublish", pages: [p] });
+    else if (a === "unpublish") setModal({ kind: "unpublish", pages: [p], how: p.meta?.["ucp:unpublishAt"] ? "now" : "approval" });
+    else if (a === "unpublishnow") setModal({ kind: "unpublish", pages: [p], how: "now" });
     else if (a === "rename") { openModal({ kind: "rename", page: p }); setTitle(p.title); }
     else if (a === "move") { openModal({ kind: "move", pages: [p] }); setParent(parentOf(p.path)); }
     else if (a === "duplicate") duplicate(p);
@@ -715,8 +720,8 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
 
       {modal?.kind === "publish" && <PublishDialog marketId={marketId} envName={env(envId).name} pages={modal.pages.map((p) => ({ path: p.path, title: p.title, status: p.status, publishAt: typeof p.meta?.["ucp:publishAt"] === "string" ? String(p.meta["ucp:publishAt"]) : undefined }))} mayPublish={(path) => can("publish", path)} onClose={() => setModal(null)}
         onDone={(r, m) => { const n = r.filter((x) => x.ok).length; say(n ? `${m === "schedule" ? "Scheduled" : m === "cancel" ? "Unscheduled" : "Published"} ${n} page${n === 1 ? "" : "s"}${n < modal.pages.length ? ` · ${modal.pages.length - n} skipped` : ""}` : "Nothing was published"); if (r.length && r.every((x) => x.ok) && n === modal.pages.length) setModal(null); setSel([]); router.refresh(); }} />}
-      {modal?.kind === "unpublish" && <UnpublishDialog marketId={marketId} envName={env(envId).name} pages={modal.pages.map((p) => ({ path: p.path, title: p.title, status: p.status, unpublishAt: typeof p.meta?.["ucp:unpublishAt"] === "string" ? String(p.meta["ucp:unpublishAt"]) : undefined }))} mayPublish={(path) => can("publish", path)} onClose={() => setModal(null)}
-        onDone={(r, m) => { const n = r.filter((x) => x.ok).length; say(n ? `${m === "date" ? "Scheduled to go offline" : m === "cancel" ? "Scheduled unpublish cancelled" : "Unpublished"} · ${n} page${n === 1 ? "" : "s"}${n < modal.pages.length ? ` · ${modal.pages.length - n} skipped` : ""}` : "Nothing was unpublished"); setModal(null); setSel([]); router.refresh(); }} />}
+      {modal?.kind === "unpublish" && <UnpublishDialog marketId={marketId} envName={env(envId).name} pages={modal.pages.map((p) => ({ path: p.path, title: p.title, status: p.status, unpublishAt: typeof p.meta?.["ucp:unpublishAt"] === "string" ? String(p.meta["ucp:unpublishAt"]) : undefined, request: reqOf(p) }))} how={modal.how} mayPublish={(path) => can("publish", path)} onClose={() => setModal(null)}
+        onDone={(r, m, asked) => { const n = r.filter((x) => x.ok).length; say(n ? `${m === "asked" ? `Asked ${asked} to approve` : m === "date" ? "Scheduled to go offline" : m === "cancel" ? "Scheduled unpublish cancelled" : "Unpublished"} · ${n} page${n === 1 ? "" : "s"}${n < modal.pages.length ? ` · ${modal.pages.length - n} skipped` : ""}` : "Nothing was unpublished"); setModal(null); setSel([]); router.refresh(); }} />}
       {modal?.kind === "translate" && <TranslateModal pages={modal.pages} marketId={marketId} base={base} root={root} marketName={marketName} tree={tree} rel={rel} folderPath={folder.path} existing={allPages.map((p) => p.path)} onClose={() => setModal(null)} onDone={() => { setSel([]); router.refresh(); }} />}
       {toast && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background px-4 py-2.5 rounded-lg text-sm z-50">{toast}</div>}
     </div>
