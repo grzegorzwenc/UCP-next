@@ -7,7 +7,7 @@ export type AssetType = "image" | "pdf" | "svg" | "file";
 export type AssetA11y = { alt?: Record<string, string>; decorative?: boolean; longDescription?: string; caption?: string; title?: string; lang?: string; tagged?: boolean; summary?: string; checkedBy?: string; checkedAt?: string };
 export type Asset = { a11y?: AssetA11y; id: string; path: string; name: string; type: AssetType; size: string; folder: string; width?: number; height?: number; data?: string; uploaded?: string; uploadedBy?: string;
   /** files go live separately from pages: a page can only be published once the files it uses are */ status: "draft" | "published"; publishedAt?: string; publishedBy?: string;
-  /** Publish with approval: one person or group approves, then the person who asked publishes it */ approval?: AssetApproval; /** archived: out of the library, restorable */ archived?: boolean };
+  /** Publish with approval: one person or group approves, then the person who asked publishes it */ approval?: AssetApproval; /** archived: out of the library, restorable */ archived?: boolean; /** last change to the file or its details (upload, replace, move, description) */ updatedAt?: string; updatedBy?: string };
 export type AssetApproval = { /** what is being approved; default publish */ kind?: "publish" | "unpublish"; state: "waiting" | "approved" | "rejected"; approver: { kind: "group" | "person"; name: string; id?: string; members: string[] }; by: string; at: string; note?: string; decidedBy?: string; decidedAt?: string; reason?: string };
 
 export type Role = "author" | "reviewer" | "publisher" | "admin" | "viewer";

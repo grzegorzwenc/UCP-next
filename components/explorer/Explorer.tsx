@@ -14,6 +14,8 @@ import type { PageSummary } from "@/lib/api/types";
 import { repoApi, ucpApi } from "@/lib/api";
 import { errorText as errText } from "@/lib/api/errors";
 import { ukDateTime } from "@/lib/dates";
+import { pagePublished } from "@/lib/ucp/published";
+import { WhenBy } from "@/components/ui/WhenBy";
 import { Archive, ChevronRight, Copy, EllipsisVertical, ExternalLink, FolderInput, Link as LinkIcon, Pencil, Plus, Search, Trash2, Type, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { FolderTiles, PageCard, ViewToggle, type View } from "@/components/explorer/PagesViews";
@@ -277,6 +279,7 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
         case "type": return CHANNEL_ORDER.indexOf(channelOf(p.template) ?? "email").toString();
         case "template": return (templates.find((t) => t.id === p.template)?.name ?? p.template ?? "").toLowerCase();
         case "updatedBy": return (p.lastModifiedBy ? names[p.lastModifiedBy] ?? p.lastModifiedBy : "").toLowerCase();
+        case "publishedAt": return pagePublished(p)?.at ?? "";
         default: return p.lastModified ?? "";
       }
     };
@@ -581,7 +584,7 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
                   <section aria-label={`Pages in ${scopeName}`}>
                     {!q && items.some(isFolder) && <h3 className="mb-2 text-xs font-medium text-ink-3">Pages</h3>}
                     <div className={`grid ${view === "compact" ? "gap-2 [grid-template-columns:repeat(auto-fill,minmax(9rem,1fr))]" : "gap-3 [grid-template-columns:repeat(auto-fill,minmax(13.5rem,1fr))]"}`}>
-                      {shownPages.map((n) => <PageCard key={n.path} page={n} href={`${base}/page${erel(n.path)}`} compact={view === "compact"} rel={rel} onCopyUrl={() => void copyUrl(n)} drag={{ draggable: can("edit", n.path), onDragStart: onDragStartRow(n) }} badge={msg && channelOf(n.template) ? <ChannelBadge channel={channelOf(n.template)!} /> : undefined} menu={<RowMenu page={n} canEdit={can("edit", n.path)} canPublish={can("publish", n.path)} onAction={onAction} />} />)}
+                      {shownPages.map((n) => <PageCard key={n.path} page={n} names={names} href={`${base}/page${erel(n.path)}`} compact={view === "compact"} rel={rel} onCopyUrl={() => void copyUrl(n)} drag={{ draggable: can("edit", n.path), onDragStart: onDragStartRow(n) }} badge={msg && channelOf(n.template) ? <ChannelBadge channel={channelOf(n.template)!} /> : undefined} menu={<RowMenu page={n} canEdit={can("edit", n.path)} canPublish={can("publish", n.path)} onAction={onAction} />} />)}
                     </div>
                   </section>
                 ) : empty}
@@ -592,16 +595,16 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
                   <tr className="text-left text-xs text-ink-3">
                     <th className="h-11 w-11 border-b border-line-2 px-4"><input type="checkbox" className="bdl-checkbox bdl-checkbox-sm" aria-label="Select all" checked={allChecked} onChange={(e) => setSel(e.target.checked ? shownPages.map((r) => r.path) : [])} /></th>
                     <th className="h-11 border-b border-line-2 px-4"><SortHeader id="title" label="Name" sort={sort} onSort={setSort} /></th>
-                    {msg && <th className="h-11 w-36 border-b border-line-2 px-4"><SortHeader id="type" label="Type" sort={sort} onSort={setSort} /></th>}
-                    <th className="hidden h-11 w-24 border-b border-line-2 px-4 @3xl:table-cell"><SortHeader id="language" label="Language" sort={sort} onSort={setSort} /></th>
+                    {msg && <th className="hidden h-11 w-36 border-b border-line-2 px-4 @5xl:table-cell"><SortHeader id="type" label="Type" sort={sort} onSort={setSort} /></th>}
+                    <th className="hidden h-11 w-24 border-b border-line-2 px-4 @4xl:table-cell"><SortHeader id="language" label="Language" sort={sort} onSort={setSort} /></th>
                     <th className="h-11 w-32 border-b border-line-2 px-4"><SortHeader id="status" label="Status" sort={sort} onSort={setSort} /></th>
                     <th className="hidden h-11 w-32 border-b border-line-2 px-4 @5xl:table-cell"><SortHeader id="template" label="Template" sort={sort} onSort={setSort} /></th>
-                    <th className="hidden h-11 w-36 border-b border-line-2 px-4 @4xl:table-cell"><SortHeader id="updatedBy" label="Updated by" sort={sort} onSort={setSort} /></th>
+                    <th className="hidden h-11 w-40 border-b border-line-2 px-4 whitespace-nowrap @2xl:table-cell"><SortHeader id="publishedAt" label="Published on" sort={sort} onSort={setSort} /></th>
                     <th className="hidden h-11 w-40 border-b border-line-2 px-4 whitespace-nowrap @2xl:table-cell"><SortHeader id="updatedAt" label="Updated on" sort={sort} onSort={setSort} /></th>
                     <th className="h-11 w-12 border-b border-line-2" />
                   </tr>
                 </thead>
-                <tbody>{shownPages.map((n) => { const on = sel.includes(n.path); const editable = can("edit", n.path); const src = n.meta?.["ucp:sourcePath"] as string | undefined; const who = n.lastModifiedBy ? names[n.lastModifiedBy] ?? n.lastModifiedBy : ""; return <tr key={n.path} draggable={editable} onDragStart={editable ? onDragStartRow(n) : undefined}
+                <tbody>{shownPages.map((n) => { const on = sel.includes(n.path); const editable = can("edit", n.path); const src = n.meta?.["ucp:sourcePath"] as string | undefined; const who = n.lastModifiedBy ? names[n.lastModifiedBy] ?? n.lastModifiedBy : ""; const pub = isFolder(n) ? null : pagePublished(n); return <tr key={n.path} draggable={editable} onDragStart={editable ? onDragStartRow(n) : undefined}
                   onDragOver={isFolder(n) ? (e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDropTarget(n.path); } } : undefined}
                   onDragLeave={isFolder(n) ? () => setDropTarget((t) => (t === n.path ? null : t)) : undefined}
                   onDrop={isFolder(n) ? onDropFolder(n.path) : undefined}
@@ -617,17 +620,18 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
                           <span className="truncate">{n.title}</span>
                           {lockOf(n) && <span className="inline-flex shrink-0 items-center text-ink-3" title={`Locked by ${lockOf(n)!.name}`} aria-label={`Locked by ${lockOf(n)!.name}`}><BarIcon n="lock" /></span>}
                         </Link>
+                        {msg && channelOf(n.template) && <span className="mt-0.5 block @5xl:hidden"><ChannelBadge channel={channelOf(n.template)!} /></span>}
                         <span className="block truncate text-xs text-ink-3">{rel(n.path)}</span>
                         {src && <span className="block truncate text-xs text-ink-3">Source: <Link href={`${base}/page${erel(src)}`} className="hover:underline">{rel(src)}</Link></span>}
                       </div>
                     </div>
                   </td>
-                  {msg && <td className={cell}>{channelOf(n.template) ? <ChannelBadge channel={channelOf(n.template)!} /> : "—"}</td>}
-                  <td className={`${cell} hidden text-ink-3 @3xl:table-cell`}>{localeOf(n)}</td>
+                  {msg && <td className={`${cell} hidden @5xl:table-cell`}>{channelOf(n.template) ? <ChannelBadge channel={channelOf(n.template)!} /> : "—"}</td>}
+                  <td className={`${cell} hidden text-ink-3 @4xl:table-cell`}>{localeOf(n)}</td>
                   <td className={cell}><Pill status={n.status} /></td>
                   <td className={`${cell} hidden truncate text-ink-3 @5xl:table-cell`}>{tplName(n.template) || "—"}</td>
-                  <td className={`${cell} hidden truncate text-ink-3 @4xl:table-cell`}>{who || "—"}</td>
-                  <td className={`${cell} hidden whitespace-nowrap text-ink-3 @2xl:table-cell`}>{ukDateTime(n.lastModified) || "—"}</td>
+                  <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={pub?.at} by={pub?.by ? names[pub.by] ?? pub.by : undefined} /></td>
+                  <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={n.lastModified} by={who || undefined} /></td>
                   <td className={`${cell} text-right whitespace-nowrap`}><RowMenu page={n} canEdit={editable} canPublish={can("publish", n.path)} onAction={onAction} /></td>
                 </tr>; })}</tbody>
               </table>

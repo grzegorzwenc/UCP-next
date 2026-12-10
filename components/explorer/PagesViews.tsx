@@ -3,7 +3,8 @@ import Link from "next/link";
 import { ExternalLink, Folder, FolderUp, Grid3x3, LayoutGrid, Link as LinkIcon, List, Pencil } from "lucide-react";
 import { PageThumb } from "@/components/explorer/PageThumb";
 import { Pill } from "@/components/ui/Pill";
-import { ukDate } from "@/lib/dates";
+import { ukDate, ukDateTime } from "@/lib/dates";
+import { pagePublished } from "@/lib/ucp/published";
 import type { PageSummary } from "@/lib/api/types";
 
 export type View = "compact" | "grid" | "list";
@@ -93,7 +94,9 @@ export function FolderTiles({ section = "pages", folders, base, rel, counts, sco
 
 const ACTION = "inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-ink no-underline transition-colors duration-160 ease-out hover:text-brand focus-visible:underline focus-visible:outline-none";
 
-export function PageCard({ page, href, compact, folderName, menu, rel, onCopyUrl, badge, drag }: {
+export function PageCard({ page, href, compact, folderName, menu, rel, onCopyUrl, badge, drag, names }: {
+  /** user id → display name */
+  names?: Record<string, string>;
   /** Dragging the card to a folder, exactly as a table row drags (the explorer owns the move). */
   drag?: { draggable: boolean; onDragStart: (e: React.DragEvent) => void };
   /** e.g. the message type in Messaging */
@@ -107,7 +110,10 @@ export function PageCard({ page, href, compact, folderName, menu, rel, onCopyUrl
   /** Copies the page's public address; the caller owns the clipboard and the toast. */
   onCopyUrl: () => void;
 }) {
-  const meta = [rel(page.path), compact ? null : ukDate(page.lastModified), folderName].filter(Boolean).join(" · ");
+  const meta = [rel(page.path), folderName].filter(Boolean).join(" · ");
+  const pub = page.isFolder ? null : pagePublished(page); const by = (id?: string) => id ? ` · ${names?.[id] ?? id}` : "";
+  const published = pub?.at ? `Published ${ukDateTime(pub.at)}${by(pub.by)}` : "Not published";
+  const updated = page.lastModified ? `Updated ${ukDateTime(page.lastModified)}${by(page.lastModifiedBy)}` : "";
   return (
     <div draggable={drag?.draggable} onDragStart={drag?.onDragStart}
       className={`group relative flex flex-col border border-line bg-surface transition-[box-shadow] duration-160 ease-out hover:shadow-sm ${drag?.draggable ? "cursor-grab active:cursor-grabbing" : ""}`}>
@@ -124,6 +130,9 @@ export function PageCard({ page, href, compact, folderName, menu, rel, onCopyUrl
           {page.title}
         </Link>
         <p className="truncate text-xs text-ink-3" title={meta}>{meta}</p>
+        {!compact && <p className="truncate text-xs text-ink-3" title={[published, updated].filter(Boolean).join("\n")}>{published}</p>}
+        {!compact && updated && <p className="truncate text-xs text-ink-3" title={updated}>{updated}</p>}
+        {compact && <p className="truncate text-xs text-ink-3" title={published}>{pub?.at ? ukDate(pub.at) : "Not published"}</p>}
         {/* Their three card actions. Compact drops the row, as theirs does. */}
         {!compact && (
           <div className="mt-1.5 flex items-center gap-4">
