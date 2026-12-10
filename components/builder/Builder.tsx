@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import type { Block, PageView, PageStatus } from "@/lib/api/types";
 import { repoApi, ucpApi, ApiError } from "@/lib/api";
 import { blocksToComponents, componentsToBlocks } from "@/lib/repo/mapping";
-import { BLOCK_BY_TYPE, makeBlock, lines, joinLines, missingRequired, findDeep, mapDeep, makeColumns, columnsOf, TEMPLATES, channelOf, groupsFor, isMessagingPath, emailRegion, arrangeEmail, MESSAGING_FOLDER, isFormTemplate, isFormsPath, FORMS_FOLDER } from "@/lib/blocks/registry";
+import { type Field, BLOCK_BY_TYPE, makeBlock, lines, joinLines, missingRequired, findDeep, mapDeep, makeColumns, columnsOf, TEMPLATES, channelOf, groupsFor, isMessagingPath, emailRegion, arrangeEmail, MESSAGING_FOLDER, isFormTemplate, isFormsPath, FORMS_FOLDER } from "@/lib/blocks/registry";
 import { FormSettings } from "./panels/FormSettings";
 import { FormFlowPanel, FormNav, FormPageSwitch, FormProgress, RuleChips, SubmitPageView, hiddenOnView, viewOfBlock } from "./panels/FormFlow";
 import { RuleList, useFormFlow, type FormView } from "@/components/forms/rules";
@@ -1554,13 +1554,42 @@ function Inherited({ value, entities, onStop }: { value: string; entities: Resol
   const m = value.trim().match(/^\{\{\s*([a-zA-Z][\w-]*)\.([\w-]+)\s*\}\}$/); if (!m) return null; const e = entities[m[1]]; const v = e ? (m[2] === "title" ? e.values?.title ?? e.title : e.values?.[m[2]]) : undefined; const text = typeof v === "string" ? v : v === undefined ? "" : String(v);
   return <div className={`mt-1 flex items-center gap-2 text-xs rounded-md px-2 py-1 ${e ? "bg-info-soft text-info" : "bg-crit-soft text-crit"}`}><span className="min-w-0 truncate">{e ? <>⤓ From <b>{e.title}</b> · {m[2]}{text ? <> · “{text.replace(/<[^>]+>/g, " ").slice(0, 40)}”</> : null}</> : "Not linked to an entity on this page"}</span>{e && <button type="button" className="ml-auto flex-none underline" onClick={() => onStop(text)}>Stop inheriting</button>}</div>;
 }
+/* ---- Component tabs: content only, folder style. Up to 3 sit in the panel; more open the large editor. ----
+   Fields fall into tabs by what they are: the plain texts under General, each list (tiles, rows,
+   questions…) in its own tab, the button in Call to action, the picture in Image, the small print
+   on its own. Style choices are not content: they go to Component settings below the tabs. */
+const CTA_KEYS = ["cta", "link", "dismiss", "actions"];
+const IMAGE_KEYS = ["image", "alt"];
+const NOTE_KEYS = ["note"];
+const SETTING_KEYS = ["style", "split", "placement", "trigger", "shown"];
+type FieldTab = { t: string; fields: Field[] };
+function contentTabs(fields: Field[]): FieldTab[] {
+  const out: FieldTab[] = []; const put = (t: string, f: Field) => { const x = out.find((o) => o.t === t); if (x) x.fields.push(f); else out.push({ t, fields: [f] }); };
+  for (const f of fields) { if (SETTING_KEYS.includes(f.k)) continue;
+    put(f.t === "lines" ? f.l : CTA_KEYS.includes(f.k) ? "Call to action" : IMAGE_KEYS.includes(f.k) ? "Image" : NOTE_KEYS.includes(f.k) ? "Small print" : "General", f); }
+  const g = out.findIndex((o) => o.t === "General"); if (g > 0) out.unshift(...out.splice(g, 1)); // General always first
+  return out;
+}
+const PANEL_TABS = 3;
+function FolderTabs({ tabs, active, onPick, bad, max, onMore, onExpand }: { tabs: FieldTab[]; active: number; onPick: (i: number) => void; bad: (t: FieldTab) => boolean; max?: number; onMore?: () => void; onExpand?: () => void }) {
+  const shown = max ? tabs.slice(0, max) : tabs; const rest = tabs.length - shown.length; const restBad = tabs.slice(shown.length).some(bad);
+  const dot = <span aria-label="has a required field to fix" className="inline-block size-1.5 rounded-full bg-brand ms-1.5 align-middle" />;
+  return <div role="tablist" className="flex items-end border-b border-line-2 pt-1">
+    {shown.map((t, i) => { const on = i === active; return <button key={t.t} type="button" role="tab" aria-selected={on} onClick={() => onPick(i)}
+      className={`relative -mb-px -me-px whitespace-nowrap border border-line-2 ${max ? "flex-auto px-1.5 py-2 text-[12.5px]" : "px-[18px] py-2.5 text-[13px]"} ${on ? "z-[2] bg-surface text-ink font-semibold border-b-surface shadow-[inset_0_2px_0_var(--brand)]" : "z-[1] bg-surface-2 text-ink-2 hover:text-ink"}`}>{t.t}{bad(t) && dot}</button>; })}
+    {rest > 0 && <button type="button" onClick={onMore} title={`Open all ${tabs.length} tabs in the large editor`} className="relative z-[1] -mb-px ms-1 inline-flex items-center gap-1.5 whitespace-nowrap border border-b-0 border-dashed border-ink-3 bg-surface px-2.5 py-2 text-[12.5px] text-ink">+{rest} more{restBad && dot}<span aria-hidden>⤢</span></button>}
+    {!rest && onExpand && <button type="button" onClick={onExpand} title="Open in the large editor" aria-label="Open in the large editor" className="ms-auto mb-1 grid size-7 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">⤢</button>}
+  </div>;
+}
 function ConfigForm({ block: selected, index, count, marketId, setProp, entities, canEdit, onFieldFocus, onChoose, after }: { after?: React.ReactNode; block: Block; index: number; count: number; marketId: string; setProp: (k: string, v: unknown) => void; entities: ResolvedEntities; canEdit: boolean; onFieldFocus: FieldFocus; onChoose: (k: string, l: string) => void }) {
   const def = BLOCK_BY_TYPE[selected.type]; const P = selected.props;
-  // The intro carries the panel's standard 16px inset; the sections below are flush to the
-  // panel and add their own, so Configure lines up with Page settings exactly.
-  return <div className="flex flex-col">
-    <div className="px-4 py-3"><b className="text-sm">{def.name}</b><div className="text-xs text-ink-3">{def.desc}</div></div>
-    <Section t="Content">{def.fields.filter((f) => !(FORM_FIELD_TYPES.includes(selected.type) && VALIDATION_KEYS.includes(f.k))).map((f) => { const v = selected.props[f.k]; const invalid = f.req && !toPlain(v).trim(); return <div key={f.k} data-field={f.k}><label className="flex items-center text-xs text-ink-2 font-medium mb-1">{f.l}{(f.t === "text" || f.t === "textarea") && canEdit ? <button type="button" className="ml-auto mr-2 w-6 h-6 rounded grid place-items-center text-info hover:bg-info-soft" onMouseDown={(e) => e.preventDefault()} onClick={() => onChoose(f.k, f.l)} title="Choose content from an entity" aria-label={`Choose content from an entity for ${f.l}`}><ContentIcon /></button> : <span className="ml-auto" />}{f.req && <small className="text-xs text-ink-4">required</small>}</label>
+  const [tabAt, setTabAt] = useState<{ id: string; i: number }>({ id: selected.id, i: 0 });
+  const [big, setBig] = useState(false);
+  const fields = def.fields.filter((f) => !(FORM_FIELD_TYPES.includes(selected.type) && VALIDATION_KEYS.includes(f.k)));
+  const tabs = contentTabs(fields); const settingFields = fields.filter((f) => SETTING_KEYS.includes(f.k));
+  const active = tabAt.id === selected.id ? Math.min(tabAt.i, tabs.length - 1) : 0; const pick = (i: number) => setTabAt({ id: selected.id, i });
+  const isBad = (f: Field) => !!f.req && !toPlain(P[f.k]).trim(); const tabBad = (t: FieldTab) => t.fields.some(isBad);
+  const fieldUi = (f: Field) => { const v = selected.props[f.k]; const invalid = f.req && !toPlain(v).trim(); return <div key={f.k} data-field={f.k}><label className="flex items-center text-xs text-ink-2 font-medium mb-1">{f.l}{(f.t === "text" || f.t === "textarea") && canEdit ? <button type="button" className="ml-auto mr-2 w-6 h-6 rounded grid place-items-center text-info hover:bg-info-soft" onMouseDown={(e) => e.preventDefault()} onClick={() => onChoose(f.k, f.l)} title="Choose content from an entity" aria-label={`Choose content from an entity for ${f.l}`}><ContentIcon /></button> : <span className="ml-auto" />}{f.req && <small className="text-xs text-ink-4">required</small>}</label>
       {f.t === "text" && !f.mono ? <RichField inline value={v} label={f.l} invalid={invalid} disabled={!canEdit} onChange={(html) => setProp(f.k, html)} onFocus={() => onFieldFocus(f.k, f.l, 0, 0)} />
       : f.t === "text" ? <input className={`bdl-field ${invalid ? "!border-crit" : ""}`} value={String(v ?? "")} onChange={(e) => setProp(f.k, e.target.value)} onFocus={track(f.k, f.l, onFieldFocus)} onSelect={track(f.k, f.l, onFieldFocus)} />
       : f.t === "textarea" && f.rich ? <RichField value={v} label={f.l} invalid={invalid} disabled={!canEdit} onChange={(html) => setProp(f.k, html)} onFocus={() => onFieldFocus(f.k, f.l, 0, 0)} />
@@ -1571,11 +1600,26 @@ function ConfigForm({ block: selected, index, count, marketId, setProp, entities
       : f.t === "asset" ? <AssetPicker marketId={marketId} value={String(v ?? "")} invalid={invalid} onChange={(id) => setProp(f.k, id)} />
       : <input className="bdl-field" value={String(v ?? "")} onChange={(e) => setProp(f.k, e.target.value)} />}
       {(f.t === "text" || f.t === "textarea") && <Inherited value={String(v ?? "")} entities={entities} onStop={(text) => setProp(f.k, text)} />}
-      {invalid ? <div className="text-xs text-crit mt-1">Required before the page can be sent for review.</div> : f.hint && f.t !== "lines" ? <div className="text-xs text-ink-3 mt-1">{f.hint}</div> : null}</div>; })}</Section>
+      {invalid ? <div className="text-xs text-crit mt-1">Required before the page can be sent for review.</div> : f.hint && f.t !== "lines" ? <div className="text-xs text-ink-3 mt-1">{f.hint}</div> : null}</div>; };
+  const toFix = tabs.filter(tabBad);
+  // The intro carries the panel's standard 16px inset; the sections below are flush to the
+  // panel and add their own, so Configure lines up with Page settings exactly.
+  return <div className="flex flex-col">
+    <div className="px-4 py-3"><b className="text-sm">{def.name}</b><div className="text-xs text-ink-3">{def.desc}</div></div>
+    {tabs.length > 1
+      ? <div className="px-3.5 pb-4"><FolderTabs tabs={tabs} active={Math.min(active, PANEL_TABS - 1)} onPick={pick} bad={tabBad} max={PANEL_TABS} onMore={() => { pick(PANEL_TABS); setBig(true); }} onExpand={() => setBig(true)} />
+          <div role="tabpanel" className="flex flex-col gap-3 border border-t-0 border-line-2 bg-surface p-3">{tabs[Math.min(active, PANEL_TABS - 1)].fields.map(fieldUi)}</div></div>
+      : <Section t="Content">{fields.filter((f) => !SETTING_KEYS.includes(f.k)).map(fieldUi)}</Section>}
     {after}
-    <Section t="Layout" open={false}><div><label className="block text-xs text-ink-2 font-medium mb-1">Width</label><Seg P={P} setProp={setProp} k="layout" label="Width" opts={["full", "contained", "narrow"]} /></div><div><label className="block text-xs text-ink-2 font-medium mb-1">Spacing</label><Seg P={P} setProp={setProp} k="spacing" label="Spacing" opts={["default", "compact", "roomy"]} /></div></Section>
+    {tabs.length > 1 && <div className="px-4 pt-1 pb-1.5 text-[11px] uppercase tracking-[.06em] text-ink-3">Component settings</div>}
+    <Section t="Layout" open={false}>{settingFields.map(fieldUi)}<div><label className="block text-xs text-ink-2 font-medium mb-1">Width</label><Seg P={P} setProp={setProp} k="layout" label="Width" opts={["full", "contained", "narrow"]} /></div><div><label className="block text-xs text-ink-2 font-medium mb-1">Spacing</label><Seg P={P} setProp={setProp} k="spacing" label="Spacing" opts={["default", "compact", "roomy"]} /></div></Section>
     <Section t="Behaviour" open={false}><Tog P={P} setProp={setProp} k="hidden" l="Hidden (not rendered on the live site)" /><Tog P={P} setProp={setProp} k="hideMobile" l="Hide on mobile" /><Tog P={P} setProp={setProp} k="locked" l="Locked (no edits until unlocked)" /><Tog P={P} setProp={setProp} k="personalise" l="Targeting enabled (Adobe Target segment)" /></Section>
     <Section t="Metadata" open={false}><div className="text-xs text-ink-2 font-medium">Node<ReadOnly>jcr:content/root/{selected.id}</ReadOnly></div><div className="text-xs text-ink-2 font-medium">sling:resourceType<ReadOnly>hsbc/components/{selected.type}</ReadOnly></div></Section>
+    {big && <ModalShell title={def.name} subtitle={`Edit content · ${tabs.length} tabs`} width={980} onClose={() => setBig(false)}
+      footer={<>{toFix.length ? <span className="me-auto self-center text-xs text-brand">{toFix.length} tab{toFix.length === 1 ? "" : "s"} with a required field to fix · {toFix.map((t) => t.t).join(", ")}</span> : <span className="me-auto" />}<button type="button" className="btn btn-sm btn-secondary" onClick={() => { pick(Math.min(active, PANEL_TABS - 1)); setBig(false); }}>Back to the panel</button><button type="button" className="btn btn-sm btn-primary" onClick={() => setBig(false)}>Done</button></>}>
+      <FolderTabs tabs={tabs} active={active} onPick={pick} bad={tabBad} />
+      <div role="tabpanel" className="grid grid-cols-2 gap-x-6 gap-y-3.5 border border-t-0 border-line-2 bg-surface p-4 [&>[data-wide]]:col-span-2">{tabs[active].fields.map((f) => <div key={f.k} data-wide={f.t === "textarea" || f.t === "lines" || f.t === "asset" ? "" : undefined}>{fieldUi(f)}</div>)}</div>
+    </ModalShell>}
   </div>;
 }
 
