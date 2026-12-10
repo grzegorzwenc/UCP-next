@@ -44,3 +44,11 @@ export type Bindings = Record<string, string>;
 export type ReviewerOption = { id: string; name: string; team: string; activeReviews: number };
 
 export type Notification = { text: string; when: string; target?: string; level?: string };
+
+/** Review chain: the business review as ordered steps (a group — anyone in it or chosen people — or one person). */
+export type ChainStep = { kind: "group" | "person"; name: string; id?: string; members: { id: string; name: string }[]; mode: "anyone" | "people"; people: string[] };
+export type ReviewChain = { steps: ChainStep[]; step: number; note?: string; by: string; at: string; history: { step: number; who: string; decision: "approve" | "changes"; note?: string; at: string }[] };
+/** Who may decide a step. */
+export const stepDeciders = (s: ChainStep): string[] => (s.kind === "person" ? [s.id ?? ""] : s.mode === "people" && s.people.length ? s.people : s.members.map((m) => m.id));
+/** The chain stored on a page, if it has one. */
+export const chainOf = (meta?: Record<string, unknown>): ReviewChain | null => { const v = meta?.["ucp:chain"]; if (typeof v !== "string") return null; try { const c = JSON.parse(v) as ReviewChain; return c && Array.isArray(c.steps) && c.steps.length ? c : null; } catch { return null; } };

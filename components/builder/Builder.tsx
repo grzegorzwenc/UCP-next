@@ -17,6 +17,8 @@ import { MessageSettings } from "./panels/MessageSettings";
 import { FormContract } from "@/components/forms/FormContract";
 import { MessageContract } from "@/components/messaging/MessageContract";
 import { AddHere, type AddHereTarget } from "./AddHere";
+import { ReviewChainDialog, ChainBar, ChangesDialog } from "./ReviewChain";
+import { chainOf, stepDeciders, type ChainStep, type ReviewChain } from "@/lib/ucp/types";
 import { RenderBlock, SiteChrome, MessageChrome, FormChrome, AssetsContext, EntitiesContext, InlineEditContext } from "@/lib/blocks/Render";
 import { bindingsOf, hasTokens, type ResolvedEntities } from "@/lib/ucp/tokens";
 import type { Bindings } from "@/lib/ucp/types";
@@ -277,6 +279,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
   const [bizTaken, setBizTaken] = useState(() => (page.meta?.["ucp:taskKind"] === "BizReview" && typeof page.meta?.["ucp:taskAssignee"] === "string" ? String(page.meta["ucp:taskAssignee"]) : ""));
   const bizAssignee = status === "bizreview" ? bizTaken : "";
   /* a business review is "in" once a person took it or a group got access; until then it waits for assignment */
+  const [chain, setChain] = useState<ReviewChain | null>(() => chainOf(page.meta)); const [chainOpen, setChainOpen] = useState(false); const [changesOpen, setChangesOpen] = useState(false);
   const [bizGroups, setBizGroups] = useState<string[]>(() => { try { return JSON.parse(String(page.meta?.["ucp:reviewGroups"] ?? "[]")) as string[]; } catch { return []; } });
   const bizAssigned = status === "bizreview" && (!!bizAssignee || bizGroups.length > 0);
   const [decide, setDecide] = useState(false); // "Reviewed": send to business review or reauthor
@@ -640,12 +643,30 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     setStatus("draft"); try { await save({ status: "draft" }); setAssignee(""); setAuthorReviewer(""); setBizTaken(""); setBizGroups([]); setPreviewed(false); say("Sent back to the author · the page is at Build the page again"); router.refresh(); } catch { setStatus(status); }
   }
   /** Reviewed → on to the business review (it then waits for a business reviewer to take it). */
-  async function sendToBiz() {
+  async function sendToBiz(share = true) {
     const was = status; try {
       if (was === "inreview") { setStatus("reviewed"); await save({ status: "reviewed" }); setAuthorReviewer(user.id); }
       setStatus("bizreview"); await save({ status: "bizreview" }); setBizTaken(""); setBizGroups([]);
-      say(onBehalf && was === "inreview" ? `Reviewed on behalf of ${assigneeName || "the reviewer"} · waiting for a business reviewer` : "Sent to business review · now share it with the business"); setShare(true); router.refresh(); // next step: share it (a person, a group or a link)
+      if (!share) return; say(onBehalf && was === "inreview" ? `Reviewed on behalf of ${assigneeName || "the reviewer"} · waiting for a business reviewer` : "Sent to business review · now share it with the business"); setShare(true); router.refresh(); // next step: share it (a person, a group or a link)
     } catch { setStatus(was); }
+  }
+  /** Send for review with a chain: the page moves to the business review and waits for step 1. */
+  async function sendChain(steps: ChainStep[], note: string) {
+    await sendToBiz(false); const c = await ucpApi.startChain(marketId, page.path, steps, note); setChain(c); const s0 = c.steps[0];
+    if (s0.kind === "group") { setBizGroups([s0.name]); setBizTaken(""); } else { setBizGroups([]); setBizTaken(s0.id ?? ""); }
+    setChainOpen(false); say(`Sent to ${s0.name}${c.steps.length > 1 ? ` · then ${c.steps.slice(1).map((x) => x.name).join(" → ")}` : ""}`); router.refresh();
+  }
+  const chainStep = status === "bizreview" && chain ? chain.steps[chain.step] : undefined;
+  const mayChain = !!chainStep && (isAdmin || stepDeciders(chainStep).includes(user.id));
+  async function approveChain() {
+    try { const r = await ucpApi.decideChain(marketId, page.path, "approve"); setChain(r.chain);
+      if (r.status === "approved") { setStatus("approved"); setBizGroups([]); setBizTaken(""); say("Approved · ready to publish"); }
+      else { const s = r.chain.steps[r.chain.step]; if (s.kind === "group") { setBizGroups([s.name]); setBizTaken(""); } else { setBizGroups([]); setBizTaken(s.id ?? ""); } say(`Approved · now with ${s.name}`); }
+      router.refresh(); } catch (e) { say(e instanceof ApiError ? e.problem.title : "Could not approve"); }
+  }
+  async function changesChain(note: string) {
+    const r = await ucpApi.decideChain(marketId, page.path, "changes", note); setChain(r.chain); setChangesOpen(false);
+    setStatus("draft"); setAssignee(""); setAuthorReviewer(""); setBizTaken(""); setBizGroups([]); setPreviewed(false); say("Sent back to the author with your notes"); router.refresh();
   }
   /** Full screen, business review: sign off or send back straight from the floating comments, then a full-screen confirmation. */
   const [decidedB, setDecidedB] = useState<{ decision: "signoff" | "reauthor"; at: string } | null>(null); const [askingB, setAskingB] = useState<"signoff" | "reauthor" | null>(null);
@@ -802,7 +823,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
   const hasAct0 = (i: number) => (i === 0 && notYet && canEdit && !seen) || (i === 1 && notYet && mayStatus("review") && seen)
     || (i === 2 && status === "review" && !assignee && mayClaim) || (i === 3 && status === "review" && !!assignee && (assignee === user.id || canEdit))
     || (i === 4 && ((status === "inreview" && (mayApprove || canEdit)) || (status === "reviewed" && (maySendBiz || mayStatus("review")))))
-    || (i === 5 && status === "bizreview" && !bizAssigned && mayBizClaim) || (i === 6 && bizAssigned && (mayBizApprove || canEdit)) || (i === 7 && (status === "approved" || status === "scheduled") && mayStatus("published"));
+    || (i === 5 && status === "bizreview" && !bizAssigned && mayBizClaim) || (i === 6 && bizAssigned && (!!chainStep || mayBizApprove || canEdit)) || (i === 7 && (status === "approved" || status === "scheduled") && mayStatus("published"));
   /* The one action the status bar offers: whatever moves the page on from where it is now. The
      step the page is on owns its action; if that step has none to give (somebody else's turn, or
      no permission) the first step that does is used, so the bar is never silently empty. */
@@ -821,6 +842,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     : i === 4 ? (status === "reviewed" ? <button className="btn btn-sm btn-primary btn-next" onClick={() => setDecide(true)} title="Send it to the business review, or back to the author">Next step</button>
       : <>{canEdit && !mayApproveSelf && remindBtn(assigneeName || "the reviewer")}{mayApprove && <button className="btn btn-sm btn-primary btn-next" onClick={() => setDecide(true)} title={onBehalf ? `Site admin: on behalf of ${assigneeName || "the reviewer"}` : "Done: send it on to the business review, or back to the author"}>Reviewed{onBehalf && assigneeName ? <span className="hidden xl:inline">for {assigneeName.split(" ")[0]}</span> : null}</button>}</>)
     : i === 5 ? <>{mayBizClaim && <button className="btn btn-sm btn-primary btn-next" onClick={() => void claimBiz()} title="Take this business review">Assign to me</button>}</>
+    : i === 6 && chain && chainStep ? <ChainBar chain={chain} canDecide={mayChain} onApprove={() => void approveChain()} onChanges={() => setChangesOpen(true)} />
     : i === 6 ? <>{(mayBizApprove || canEdit) && <button className="btn btn-sm btn-secondary" onClick={() => void reauthor()} title="Send it back to the author: the page returns to Build the page">Reauthor</button>}{mayBizApprove && <button className="btn btn-sm btn-primary btn-next" onClick={() => transition("approved", bizOnBehalf ? "Signed off as site admin · ready to publish" : "Business review done · ready to publish")} title={bizOnBehalf ? "Site admin: sign off on behalf of the business reviewer" : undefined}>Sign off{bizOnBehalf && bizName ? <span className="hidden xl:inline">for {bizName.split(" ")[0]}</span> : null}</button>}</>
     : i === 7 ? <button className="btn btn-sm btn-primary btn-next" onClick={() => { if (dirty) save().catch(() => {}); setPublishing(true); }}>{status === "scheduled" ? "Publish / reschedule" : "Publish"}</button> : null;
   const setPhase = async (p: "draft" | "shared" | "build", msg?: string) => {
@@ -1328,11 +1350,13 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
           <p className="text-sm mt-2">Sending it back removes the approval. {assigneeName ? `The reviewer, ${assigneeName}, has` : "A reviewer has"} to approve it again before it can go live.</p>
           {status === "scheduled" && publishAt && <p className="text-sm bg-warn-soft rounded-md px-3 py-2 mt-3">The scheduled publish on <b>{new Date(publishAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</b> is cancelled.</p>}
         </ModalShell>}
-        {decide && <ReviewedChoice title={title} onBehalf={status === "inreview" && onBehalf ? assigneeName || "the reviewer" : undefined} onClose={() => setDecide(false)} onSend={sendToBiz} onReauthor={() => reauthor(true)} />}
+        {decide && <ReviewedChoice title={title} onBehalf={status === "inreview" && onBehalf ? assigneeName || "the reviewer" : undefined} onClose={() => setDecide(false)} onSend={() => setChainOpen(true)} onReauthor={() => reauthor(true)} />}
         {/* The draft share: without this the "Share draft" button set `share` and nothing rendered,
             because the only ShareReviewDialog here was the business-review one. */}
         {share && shareIn === "bar" && (status === "draft" || status === "failed") && <ShareReviewDialog key="draft" marketId={marketId} path={page.path} title={title} stage="draft" onClose={() => setShare(false)} />}
         {share && !sharePanel && status === "bizreview" && <ShareReviewDialog key={status} marketId={marketId} path={page.path} title={title} stage="bizreview" onSendBack={() => void reauthor()} onClose={() => setShare(false)} onAccess={(a) => { if (a.group) setBizGroups((g) => (g.includes(a.group!) ? g : [...g, a.group!])); if (a.person) setBizTaken(a.person); }} />}
+        {chainOpen && <ReviewChainDialog marketId={marketId} path={page.path} title={title} start={chain?.steps} onClose={() => setChainOpen(false)} onSent={sendChain} />}
+        {changesOpen && chainStep && <ChangesDialog step={chainStep.name} onClose={() => setChangesOpen(false)} onSend={changesChain} />}
         {quickPub && <QuickPublishDialog marketId={marketId} path={page.path} title={title} onClose={() => setQuickPub(false)}
           onDone={() => { setQuickPub(false); setStatus("published"); say("Published · the review was skipped and that is in the Audit log"); router.refresh(); }} />}
         {unpublishing && <UnpublishDialog marketId={marketId} envName={envName} pages={[{ path: page.path, title, status, unpublishAt }]} mayPublish={() => mayStatus("published")} onClose={() => setUnpublishing(false)}

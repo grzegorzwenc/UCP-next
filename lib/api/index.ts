@@ -1,5 +1,5 @@
 import type { PageView, PageSummary, CreatePageInput, PageContentPatch, ComponentNode, Identity, Problem, RepoNode, NodeProps } from "./types";
-import type { Task, Notification, Asset, AuditEvent, User, Template, Model, ModelField, ModelVersion, Entity, EntityValues, Bindings, ReviewerOption, TaskKind } from "@/lib/ucp/types";
+import type { Task, Notification, Asset, AuditEvent, User, Template, Model, ModelField, ModelVersion, Entity, EntityValues, Bindings, ReviewerOption, TaskKind, ChainStep, ReviewChain } from "@/lib/ucp/types";
 import type { ResolvedEntities } from "@/lib/ucp/tokens";
 import { ApiError } from "./types";
 import type { DesignPattern, PatternPart } from "@/lib/blocks/patterns";
@@ -80,6 +80,8 @@ export const ucpApi = {
   entity: (market: string, path: string) => U<Entity>("entities/get", { query: { market, path } }),
   createEntity: (market: string, model: string, title: string, values: EntityValues = {}, folder = "") => U<Entity>("entities/create", { method: "POST", query: { market }, body: JSON.stringify({ model, title, values, folder }) }),
   saveEntity: (market: string, path: string, patch: { title?: string; values?: EntityValues }) => U<Entity>("entities/save", { method: "POST", query: { market, path }, body: JSON.stringify(patch) }),
+  startChain: (market: string, path: string, steps: ChainStep[], note = "") => U<ReviewChain>("review/chain", { method: "POST", query: { market, path }, body: JSON.stringify({ steps, note }) }),
+  decideChain: (market: string, path: string, decision: "approve" | "changes", note = "") => U<{ status: string; chain: ReviewChain }>("review/chain/decide", { method: "POST", query: { market, path }, body: JSON.stringify({ decision, note }) }),
   quickPublish: (market: string, path: string, body: { note: string; notify: string[] }) => U<{ path: string; title: string; ok: boolean; status?: string; reason?: string }>("quick-publish", { method: "POST", query: { market, path }, body: JSON.stringify(body) }),
   unpublish: (market: string, paths: string[], opts: { at?: string; cancel?: boolean; reason?: string } = {}) => U<{ path: string; title: string; ok: boolean; status?: string; reason?: string; at?: string }[]>("unpublish", { method: "POST", query: { market }, body: JSON.stringify({ paths, ...opts }) }),
   linksTo: (market: string, paths: string[]) => U<{ path: string; title: string; count: number }[]>("links-to", { query: { market, path: paths } }),

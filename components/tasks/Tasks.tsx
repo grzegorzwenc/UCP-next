@@ -14,6 +14,7 @@ import { AssignDialog } from "./AssignDialog";
 import { useConfirm } from "@/components/ui/Confirm";
 import { ShareReviewDialog } from "./ShareReviewDialog";
 import { ReviewedChoice } from "./ReviewedChoice";
+import { ReviewChainDialog } from "@/components/builder/ReviewChain";
 import { PublishDialog } from "@/components/pages/PublishDialog";
 import { MARKETS, market as marketById, env as envById } from "@/lib/markets";
 
@@ -76,7 +77,7 @@ export function Tasks({ marketId, envId, tasks, published, view: view0 }: Props)
   const [onlyMe, setOnlyMe] = useState(false); // "Assigned to me only" // New first, or by due date
   const [busy, setBusy] = useState<string | null>(null); const [toast, setToast] = useState<string | null>(null);
   const [choosing, setChoosing] = useState<Task | null>(null); // "Reviewed": business review or reauthor
-  const [assigning, setAssigning] = useState<Task | null>(null); const [sharing, setSharing] = useState<{ t: Task; stage: "review" | "bizreview" } | null>(null);
+  const [assigning, setAssigning] = useState<Task | null>(null); const [sharing, setSharing] = useState<{ t: Task; stage: "review" | "bizreview" } | null>(null); const [chaining, setChaining] = useState<Task | null>(null);
   const [publishing, setPublishing] = useState<Task | null>(null); // Publish now or Schedule
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2600); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { window.history.replaceState(null, "", `/${marketId}/${envId}/tasks${view === "all" ? "" : `?view=${view}`}`); }, [view, marketId, envId]); // the tab is in the URL (shareable)
@@ -251,8 +252,10 @@ export function Tasks({ marketId, envId, tasks, published, view: view0 }: Props)
 
       {assigning && <AssignDialog marketId={marketOfPath(assigning.page.path).id} task={assigning} pageHref={builderHref(assigning.page.path)} onClose={() => setAssigning(null)} onDone={(name) => { setToast(name ? `${assigning.page.title}: assigned to ${name}` : `${assigning.page.title}: not assigned`); setAssigning(null); router.refresh(); }} />}
       {choosing && <ReviewedChoice title={choosing.page.title} onBehalf={choosing.page.status === "inreview" && choosing.assignee && choosing.assignee !== user.id ? choosing.assigneeName : undefined} onClose={() => setChoosing(null)}
-        onSend={() => { const t = choosing; return run(t, async () => { if (t.page.status === "inreview") await status(t, "reviewed"); await status(t, "bizreview"); }, `${t.page.title} sent to business review · share it with the business`, () => setSharing({ t, stage: "bizreview" })); }}
+        onSend={() => setChaining(choosing)}
         onReauthor={() => run(choosing, () => status(choosing, "draft"), `${choosing.page.title} is back with the author`)} />}
+      {chaining && <ReviewChainDialog marketId={mid(chaining)} path={chaining.page.path} title={chaining.page.title} onClose={() => setChaining(null)}
+        onSent={async (steps, note) => { const t = chaining; if (t.page.status === "inreview") await status(t, "reviewed"); await status(t, "bizreview"); await ucpApi.startChain(mid(t), t.page.path, steps, note); setChaining(null); setToast(`${t.page.title} sent to ${steps[0].name}`); router.refresh(); }} />}
       {sharing && <ShareReviewDialog key={sharing.t.page.path + sharing.stage} marketId={marketOfPath(sharing.t.page.path).id} path={sharing.t.page.path} title={sharing.t.page.title} stage={sharing.stage} onClose={() => { setSharing(null); router.refresh(); }} />}
       {publishing && <PublishDialog marketId={marketOfPath(publishing.page.path).id} envName={envById(envId).name} pages={[{ path: publishing.page.path, title: publishing.page.title, status: publishing.page.status }]} mayPublish={(p) => can("publish", p)}
         onClose={() => setPublishing(null)} onDone={(r, mode) => { setPublishing(null); const ok = r.filter((x) => x.ok).length; setToast(mode === "cancel" ? "Schedule cancelled" : ok ? (mode === "schedule" ? `${publishing.page.title} is scheduled` : `${publishing.page.title} is live`) : r[0]?.reason ?? "Nothing was published"); router.refresh(); }} />}

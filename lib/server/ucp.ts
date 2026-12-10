@@ -644,6 +644,49 @@ export async function publishDue(marketId: string): Promise<number> {
   return n;
 }
 
+/* ---------------- review chain: the business review as ordered steps ----------------
+   The author lists who reviews it, in order: groups (anyone in the group, or chosen people) and
+   single people. The page waits for one step at a time; Approve moves it to the next, the last
+   Approve makes it Ready to publish. Request changes sends it back to the author, and when it is
+   sent again the chain starts from step 1. Nothing is saved per market: each page has its own. */
+import { type ChainStep, type ReviewChain, chainOf, stepDeciders } from "@/lib/ucp/types";
+const stepProps = (c: ReviewChain): NodeProps => { const s = c.steps[c.step];
+  return s.kind === "group" ? { "ucp:reviewGroups": JSON.stringify([s.name]), "ucp:taskAssignee": null, "ucp:taskKind": null } : { "ucp:reviewGroups": "[]", "ucp:taskAssignee": s.id ?? null, "ucp:taskKind": "BizReview" }; };
+export async function startReviewChain(marketId: string, path: string, steps: ChainStep[], note: string, u: User): Promise<ReviewChain> {
+  const pg = await repo().getPage(path); if (!pg) throw new RepoError(404, "Page not found", path);
+  if (pg.status !== "bizreview") throw new RepoError(409, "Send the page for review first", path);
+  const clean = steps.filter((s) => s && (s.kind === "person" ? !!s.id : s.members?.length)).slice(0, 10);
+  if (!clean.length) throw new RepoError(400, "Add at least one reviewer");
+  const c: ReviewChain = { steps: clean, step: 0, note: note.trim() || undefined, by: u.id, at: new Date().toISOString(), history: [] };
+  await repo().setProps(`${path}/jcr:content`, { "ucp:chain": JSON.stringify(c), ...stepProps(c) });
+  await logEvent(marketId, { type: "content", who: u.id, text: `sent ${pg.title} for review: ${clean.map((s) => s.name).join(" → ")}`, target: path });
+  return c;
+}
+export async function decideReviewChain(marketId: string, path: string, decision: "approve" | "changes", note: string, u: User): Promise<{ status: string; chain: ReviewChain }> {
+  const pg = await repo().getPage(path); if (!pg) throw new RepoError(404, "Page not found", path);
+  const c = chainOf(pg.meta); if (!c || pg.status !== "bizreview") throw new RepoError(409, "This page is not waiting for a review step", path);
+  const s = c.steps[c.step]; if (!(u.role === "admin" || stepDeciders(s).includes(u.id))) throw new RepoError(403, `It is ${s.name}'s turn`, path);
+  if (decision === "changes" && !note.trim()) throw new RepoError(400, "Say what needs to change");
+  const at = new Date().toISOString(); c.history = [...c.history, { step: c.step, who: u.id, decision, note: note.trim() || undefined, at }];
+  if (decision === "changes") {
+    c.step = 0; // sent again → the chain starts over from step 1
+    await repo().updateContent(path, { status: "draft" });
+    await repo().setProps(`${path}/jcr:content`, { "ucp:chain": JSON.stringify(c), "ucp:reviewGroups": "[]", "ucp:taskAssignee": null, "ucp:taskKind": null, "ucp:draftPhase": "build", "ucp:assignee": null, "ucp:authorReviewedBy": null, "ucp:changesRequested": JSON.stringify({ who: u.id, note: note.trim(), at, step: s.name }) });
+    await addComment(path, u, `Changes requested (${s.name}): ${note.trim()}`, undefined, { stage: "bizreview" }).catch(() => {}); // the author reads it in Comments
+    await logEvent(marketId, { type: "content", who: u.id, text: `asked for changes on ${pg.title} (${s.name}): ${note.trim()}`, target: path });
+    return { status: "draft", chain: c };
+  }
+  if (c.step + 1 >= c.steps.length) {
+    await repo().updateContent(path, { status: "approved" });
+    await repo().setProps(`${path}/jcr:content`, { "ucp:chain": JSON.stringify(c), "ucp:reviewGroups": "[]", "ucp:taskAssignee": null, "ucp:taskKind": null, "ucp:approvedBy": u.id });
+    await logEvent(marketId, { type: "content", who: u.id, text: `approved ${pg.title} (${s.name}, last step) · ready to publish`, target: path });
+    return { status: "approved", chain: c };
+  }
+  c.step += 1; await repo().setProps(`${path}/jcr:content`, { "ucp:chain": JSON.stringify(c), ...stepProps(c) });
+  await logEvent(marketId, { type: "content", who: u.id, text: `approved ${pg.title} (${s.name}) · now with ${c.steps[c.step].name}`, target: path });
+  return { status: "bizreview", chain: c };
+}
+
 /* ---------------- quick publish: a publisher skips the review for a small fix ----------------
    Goes live now from Draft. "What changed" is required; the Audit log marks it "workflow skipped"
    and names the people who were told. Must-fix problems are checked in the editor before this runs. */
