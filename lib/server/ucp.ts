@@ -644,6 +644,63 @@ export async function publishDue(marketId: string): Promise<number> {
   return n;
 }
 
+/* ---------------- unpublishing: take a live page offline now or at a date ----------------
+   The draft is kept (status goes back to Draft, the live copy is dropped), so the page can be
+   published again through the normal workflow. A reason is required and goes to the Audit log. */
+export type UnpublishResult = { path: string; title: string; ok: boolean; status?: string; reason?: string; at?: string };
+export async function unpublishPages(marketId: string, paths: string[], opts: { at?: string; cancel?: boolean; reason?: string }, u: User): Promise<UnpublishResult[]> {
+  const mk = marketOf(marketId); const at = opts.at ? new Date(opts.at) : undefined; const why = (opts.reason ?? "").trim();
+  if (at && isNaN(at.getTime())) throw new RepoError(400, "That date is not valid", opts.at);
+  if (!opts.cancel && !why) throw new RepoError(400, "Say why the page goes offline");
+  const schedule = !!at && at.getTime() > Date.now() + 60_000; const out: UnpublishResult[] = [];
+  for (const path of [...new Set(paths)]) {
+    const pg = await repo().getPage(path).catch(() => undefined);
+    if (!pg) { out.push({ path, title: path, ok: false, reason: "Page not found" }); continue; }
+    const r = { path, title: pg.title };
+    if (!can(u, "publish", path, mk.root)) { out.push({ ...r, ok: false, reason: "You don't have Publish on this page" }); continue; }
+    if (opts.cancel) {
+      if (!str(pg.meta?.["ucp:unpublishAt"])) { out.push({ ...r, ok: false, reason: "No unpublish is scheduled" }); continue; }
+      await repo().setProps(`${path}/jcr:content`, { "ucp:unpublishAt": null, "ucp:unpublishReason": null });
+      await logEvent(marketId, { type: "publishing", who: u.id, text: `cancelled the scheduled unpublish of ${pg.title}`, target: path }); out.push({ ...r, ok: true, status: pg.status }); continue;
+    }
+    if (pg.status !== "published") { out.push({ ...r, ok: false, reason: "Not live" }); continue; }
+    if (schedule) {
+      await repo().setProps(`${path}/jcr:content`, { "ucp:unpublishAt": at!.toISOString(), "ucp:unpublishReason": why, "ucp:unpublishBy": u.id });
+      await logEvent(marketId, { type: "publishing", who: u.id, text: `scheduled ${pg.title} to go offline on ${at!.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/London" })} · ${why}`, target: path });
+      out.push({ ...r, ok: true, status: "published", at: at!.toISOString() });
+    } else { await takeOffline(marketId, path, pg.title, why, u.id); out.push({ ...r, ok: true, status: "draft" }); }
+  }
+  return out;
+}
+async function takeOffline(marketId: string, path: string, title: string, why: string, who: string) {
+  await snapshotVersion(path, "before: unpublished", who);
+  await repo().updateContent(path, { status: "draft" });
+  await repo().setProps(`${path}/jcr:content`, { "ucp:unpublishAt": null, "ucp:unpublishReason": null, "ucp:unpublishBy": null, "ucp:liveComponents": null, "ucp:liveTitle": null, "ucp:liveAt": null, "ucp:unpublishedAt": new Date().toISOString(), "ucp:unpublishedBy": who, "ucp:unpublishedReason": why });
+  await logEvent(marketId, { type: "publishing", who, text: `unpublished ${title} · ${why}`, target: path });
+}
+/** Scheduled unpublishes whose time has come go offline. Runs with publishDue when CMS screens load. */
+export async function unpublishDue(marketId: string): Promise<number> {
+  const mk = marketOf(marketId); const now = Date.now(); let n = 0;
+  for (const p of await allPages(mk.root).catch(() => [])) {
+    const at = Date.parse(str(p.meta?.["ucp:unpublishAt"])); if (p.status !== "published" || isNaN(at) || at > now) continue;
+    await takeOffline(marketId, p.path, p.title, str(p.meta?.["ucp:unpublishReason"]) || "scheduled", "system"); n++;
+  }
+  return n;
+}
+/** Pages that link to any of `paths` (they would show "page not found" once those go offline). */
+export async function linksTo(marketId: string, paths: string[]): Promise<{ path: string; title: string; count: number }[]> {
+  const mk = marketOf(marketId); const rels = paths.map((p) => p.replace(mk.root, "")).filter(Boolean);
+  const needles = rels.flatMap((r) => { const parts = r.split("/").filter(Boolean); return [r, parts.length > 1 ? "/" + parts.slice(1).join("/") : r]; }); // links may leave out the top section
+  const out: { path: string; title: string; count: number }[] = [];
+  for (const s of await allPages(mk.root).catch(() => [])) {
+    if (s.isFolder || paths.includes(s.path)) continue; const pg = await repo().getPage(s.path).catch(() => undefined); if (!pg) continue;
+    const body = JSON.stringify(pg.components ?? []); let count = 0;
+    for (const n of new Set(needles)) { const esc = n.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&"); count += (body.match(new RegExp(esc + "(?![\\w-])", "g")) ?? []).length; }
+    if (count) out.push({ path: s.path, title: s.title, count });
+  }
+  return out;
+}
+
 /* ---- design patterns: built-in ones from code, saved ones as nodes under /conf/hsbc/patterns.
    A built-in one a site admin archived, deleted or limited to some markets gets an override node with the same id ("ucp:builtin"). ---- */
 const toPattern = (n: RepoNode): DesignPattern => { const a = json<DesignPattern["archived"] | null>(n.properties["ucp:archived"], null); return { id: n.name, name: str(n.properties["jcr:title"], n.name), desc: str(n.properties["jcr:description"]), parts: json<PatternPart[]>(n.properties["ucp:parts"], []), by: str(n.properties["ucp:by"]), byName: str(n.properties["ucp:byName"]), created: str(n.properties["jcr:created"]), markets: json<string[]>(n.properties["ucp:markets"], []), ...(a ? { archived: a } : {}) }; };

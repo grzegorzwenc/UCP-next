@@ -6,12 +6,12 @@ import { SessionProvider } from "@/components/shell/Session";
 import { ConfirmProvider } from "@/components/ui/Confirm";
 import { SidebarInset, SidebarProvider } from "@/components/shadcn/sidebar";
 import { TooltipProvider } from "@/components/shadcn/tooltip";
-import { me, publishDue } from "@/lib/server/ucp";
+import { me, publishDue, unpublishDue } from "@/lib/server/ucp";
 import { market } from "@/lib/markets";
 
 export default async function CmsLayout({ children, params }: LayoutProps<"/[market]/[env]">) {
   const { market: mid, env } = await params;
-  const [user, jar] = await Promise.all([me(), cookies(), publishDue(mid).catch(() => 0)]); // scheduled pages whose time has come go live
+  const [user, jar] = await Promise.all([me(), cookies(), publishDue(mid).catch(() => 0), unpublishDue(mid).catch(() => 0)]); // scheduled pages whose time has come go live
   /* The sidebar remembers collapsed/expanded in a cookie; reading it on the server means
      the first paint matches, instead of flashing open and then collapsing. */
   const sidebarOpen = jar.get("sidebar_state")?.value !== "false";

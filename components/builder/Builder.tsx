@@ -23,6 +23,7 @@ import type { Bindings } from "@/lib/ucp/types";
 import { ContentPicker, ContentIcon, type ContentChoice } from "./ContentPicker";
 import { EntitiesPanel, uniqueAlias, type ContentModelInfo } from "./LinkedContent";
 import { PublishDialog } from "@/components/pages/PublishDialog";
+import { UnpublishDialog, EyeOffIcon } from "@/components/pages/UnpublishDialog";
 import { Badge } from "@/components/shadcn/badge";
 import { ModalShell } from "@/components/models/ModalShell";
 import { SendForReviewModal, SendForReviewPanel, AssigneeChip, type ReviewBody } from "./SendForReview";
@@ -213,6 +214,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
   const [remind, setRemind] = useState(0); const [reminding, setReminding] = useState(false); // in review: "remind the reviewer you're waiting?"
   const [remindedAt, setRemindedAt] = useState(() => { const v = page.meta?.["ucp:remindedAt"]; return typeof v === "string" ? v : ""; });
   const [backToReview, setBackToReview] = useState(false); // confirm: the review is done, send it back anyway?
+  const [unpublishing, setUnpublishing] = useState(false); const unpublishAt = typeof page.meta?.["ucp:unpublishAt"] === "string" ? String(page.meta["ucp:unpublishAt"]) : undefined;
   const [publishing, setPublishing] = useState(false); const [publishAt, setPublishAt] = useState<string | undefined>(() => (typeof page.meta?.["ucp:publishAt"] === "string" ? String(page.meta["ucp:publishAt"]) : undefined));
 
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -1073,7 +1075,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
             {!canEdit
                 ? <span className="inline-flex items-center gap-1 whitespace-nowrap px-1.5 text-xs text-ink-3" title={lockedByOther ? `Locked by ${pageLock!.name}` : "Ask a site admin for Edit on this folder"}><Lock className="size-3" strokeWidth={1.5} aria-hidden />Read-only</span>
                 : locked
-                  ? <button className="btn btn-sm btn-secondary" onClick={() => void goEdit("blocks")} title={status === "published" ? "Change the page; the live version stays online until you publish again" : "Take the page back to editing"}><Ico d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />Edit</button>
+                  ? <>{status === "published" && mayStatus("published") && <button type="button" className="btn btn-sm btn-secondary" onClick={() => setUnpublishing(true)} title={unpublishAt ? `Goes offline ${new Date(unpublishAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : "Take the page offline; the draft is kept"}><EyeOffIcon />{unpublishAt ? "Offline on " + new Date(unpublishAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "Unpublish…"}</button>}<button className="btn btn-sm btn-secondary" onClick={() => void goEdit("blocks")} title={status === "published" ? "Change the page; the live version stays online until you publish again" : "Take the page back to editing"}><Ico d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />Edit</button></>
                   : (
                     /* One split button for every document action, as in the mock: the frequent one is
                        the button, the rest live under the chevron instead of spreading along the bar. */
@@ -1328,6 +1330,8 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
             because the only ShareReviewDialog here was the business-review one. */}
         {share && shareIn === "bar" && (status === "draft" || status === "failed") && <ShareReviewDialog key="draft" marketId={marketId} path={page.path} title={title} stage="draft" onClose={() => setShare(false)} />}
         {share && !sharePanel && status === "bizreview" && <ShareReviewDialog key={status} marketId={marketId} path={page.path} title={title} stage="bizreview" onSendBack={() => void reauthor()} onClose={() => setShare(false)} onAccess={(a) => { if (a.group) setBizGroups((g) => (g.includes(a.group!) ? g : [...g, a.group!])); if (a.person) setBizTaken(a.person); }} />}
+        {unpublishing && <UnpublishDialog marketId={marketId} envName={envName} pages={[{ path: page.path, title, status, unpublishAt }]} mayPublish={() => mayStatus("published")} onClose={() => setUnpublishing(false)}
+          onDone={(r, m) => { setUnpublishing(false); const ok = r.some((x) => x.ok); if (ok && m === "now") setStatus("draft"); say(!ok ? r[0]?.reason ?? "Nothing was unpublished" : m === "date" ? "Scheduled to go offline · it stays live until then" : m === "cancel" ? "Scheduled unpublish cancelled" : "Unpublished · the draft is kept, publish it again through the workflow"); router.refresh(); }} />}
         {publishing && <PublishDialog marketId={marketId} envName={envName} pages={[{ path: page.path, title, status, publishAt }]} mayPublish={() => mayStatus("published")} onClose={() => setPublishing(false)}
           /* The page is live and read-only: there is nothing left to do to it here, so Close leaves the
              editor for the list it came from rather than dropping the author back on a finished page. */
