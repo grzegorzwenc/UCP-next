@@ -22,6 +22,7 @@ import type { Asset, AssetA11y } from "@/lib/ucp/types";
 import { a11yGaps } from "@/lib/ucp/schema";
 import { ukDateTime } from "@/lib/dates";
 import { WhenBy } from "@/components/ui/WhenBy";
+import { PersonLink } from "@/components/ui/PersonLink";
 import { A11yPanel } from "./A11yPanel";
 import { PublishMenu, UnpublishMenu, MoreMenu, RequestApprovalDialog, AssetQuickPublishDialog, AssetUnpublishDialog, AssetDeleteDialog, ApprovalBox } from "./AssetWorkflow";
 import { repoApi, ucpApi, ApiError } from "@/lib/api";
@@ -242,8 +243,8 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                   <td className="px-4 py-2.5 whitespace-nowrap tabular-nums text-ink-2 col-size">{x.size}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap"><Pill status={x.status} /></td>
                   <td className="px-4 py-2.5 whitespace-nowrap col-used">{n ? <span className="text-ink-2">{n} page{n === 1 ? "" : "s"}</span> : <span className="text-ink-4">Not used</span>}</td>
-                  <td className="px-4 py-2.5"><WhenBy at={x.status === "published" ? x.publishedAt : undefined} by={x.status === "published" && x.publishedBy ? who(x.publishedBy) : undefined} /></td>
-                  <td className="px-4 py-2.5"><WhenBy at={x.updatedAt} by={x.updatedBy ? who(x.updatedBy) : undefined} /></td>
+                  <td className="px-4 py-2.5"><WhenBy at={x.status === "published" ? x.publishedAt : undefined} by={x.status === "published" && x.publishedBy ? who(x.publishedBy) : undefined} byId={x.status === "published" ? x.publishedBy : undefined} /></td>
+                  <td className="px-4 py-2.5"><WhenBy at={x.updatedAt} by={x.updatedBy ? who(x.updatedBy) : undefined} byId={x.updatedBy} /></td>
                   <td className="px-4 py-2.5">{a11y}</td>
                 </tr>; })
                 : <tr><td colSpan={8} className="p-10 text-center text-ink-3">No files here yet.{canEdit && " Upload some or drag them in."}</td></tr>}</tbody></table>
@@ -336,11 +337,11 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                   <dt>Size</dt><dd className="tabular-nums">{a.size}</dd>
                   {a.width && a.height ? <><dt>Dimensions</dt><dd className="tabular-nums">{a.width} × {a.height} px</dd></> : null}
                   <dt>Folder</dt><dd>{details === "edit" && canEdit ? <span className="bdl-select inline-block w-[180px]"><select className="bdl-field" value={a.folder} disabled={!!busy} onChange={(e) => move(e.target.value)} aria-label="Move to folder">{folders.map((f) => <option key={f} value={f}>{f}</option>)}</select></span> : a.folder}</dd>
-                  {a.uploadedBy && <><dt>Uploaded by</dt><dd>{who(a.uploadedBy)}</dd></>}
+                  {a.uploadedBy && <><dt>Uploaded by</dt><dd><PersonLink id={a.uploadedBy} name={who(a.uploadedBy)} /></dd></>}
                   {a.uploaded && <><dt>Uploaded</dt><dd>{when(a.uploaded)}</dd></>}
-                  {a.status === "published" && a.publishedBy && <><dt>Published by</dt><dd>{who(a.publishedBy)}</dd></>}
+                  {a.status === "published" && a.publishedBy && <><dt>Published by</dt><dd><PersonLink id={a.publishedBy} name={who(a.publishedBy)} /></dd></>}
                   {a.status === "published" && a.publishedAt && <><dt>Published on</dt><dd>{ukDateTime(a.publishedAt)}</dd></>}
-                  {a.updatedAt && <><dt>Updated on</dt><dd>{ukDateTime(a.updatedAt)}{a.updatedBy ? ` · ${who(a.updatedBy)}` : ""}</dd></>}
+                  {a.updatedAt && <><dt>Updated on</dt><dd className="flex items-center gap-1">{ukDateTime(a.updatedAt)}{a.updatedBy && <> · <PersonLink id={a.updatedBy} name={who(a.updatedBy)} /></>}</dd></>}
                 </dl>
                 {!!used.length && <p className="flex items-start gap-2 border-t border-line bg-surface-2/40 px-5 py-3 text-xs text-ink-3">
                   <Lock className="mt-0.5 size-3.5 flex-none" aria-hidden />Used on {used.length} page{used.length === 1 ? "" : "s"}, so it cannot be deleted.</p>}
@@ -375,9 +376,9 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                 {a.width && a.height ? <><dt>Dimensions</dt><dd className="tabular-nums">{a.width} × {a.height} px</dd></> : null}
                 <dt>Folder</dt><dd>{a.folder}</dd>
                 <dt>Status</dt><dd>{a.status === "published" && a.approval?.state === "waiting" && a.approval.kind === "unpublish" ? <>Live · waiting for approval to go offline</> : a.status === "published" ? <>Published{a.publishedAt ? ` ${when(a.publishedAt)}` : ""}{a.publishedBy ? ` by ${who(a.publishedBy)}` : ""}</> : a.archived ? "Archived" : a.approval?.state === "waiting" ? "Waiting for approval" : "Not published"}</dd>
-                {a.uploadedBy && <><dt>Uploaded by</dt><dd>{who(a.uploadedBy)}</dd></>}
+                {a.uploadedBy && <><dt>Uploaded by</dt><dd><PersonLink id={a.uploadedBy} name={who(a.uploadedBy)} /></dd></>}
                 {a.uploaded && <><dt>Uploaded</dt><dd>{when(a.uploaded)}</dd></>}
-                {a.updatedAt && <><dt>Updated on</dt><dd>{ukDateTime(a.updatedAt)}{a.updatedBy ? ` · ${who(a.updatedBy)}` : ""}</dd></>}
+                {a.updatedAt && <><dt>Updated on</dt><dd className="flex items-center gap-1">{ukDateTime(a.updatedAt)}{a.updatedBy && <> · <PersonLink id={a.updatedBy} name={who(a.updatedBy)} /></>}</dd></>}
               </dl>
               {details === "edit" && <div className="mt-4 border-t border-line pt-4">
                 <A11yPanel key={`${a.id}:${JSON.stringify(a.a11y ?? {})}`} asset={a} locales={locales} canEdit={canEdit} busy={busy === "a11y"} onSave={saveA11y} />

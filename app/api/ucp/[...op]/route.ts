@@ -345,6 +345,8 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ op: string[] }>
     if (o === "pages/relink" && req.method === "POST") { const u = await me(); const b = await req.json() as { from?: string; to?: string; pages?: string[] }; const pages = (b.pages ?? []).filter((p) => can(u, "edit", p, market(mid).root)); const n = await relinkPages(mid, String(b.from ?? ""), String(b.to ?? ""), pages); if (n) await logEvent(mid, { type: "content", text: `updated links on ${n} page${n === 1 ? "" : "s"} after moving ${b.from}`, target: String(b.to ?? ""), requestId: rid }); return ok({ updated: n }); }
     if (o === "log" && req.method === "GET") return ok((await readLogFor(mid)).log);
     if (o === "log" && req.method === "POST") { const b = await req.json(); await logEvent(mid, { ...b, requestId: rid }); return ok({ ok: true }, 201); }
+    /* who's who for person cards: names, roles, teams and e-mail only — never grants */
+    if (o === "people") { const [users, u] = await Promise.all([listUsers(), me()]); return ok({ me: u.id, canManage: u.role === "admin" || !!u.perms.root?.manage, people: users.map(({ id, name, email, role, team }) => ({ id, name, email, role, team })) }); }
     if (o === "search") {
       const s = (q.get("q") ?? "").toLowerCase().trim(); const root = PATHS.content(mid);
       const [pages, assets, users, templates, models] = await Promise.all([allPages(root), listAssets(mid), listUsers(), listTemplates(mid), listModels()]);

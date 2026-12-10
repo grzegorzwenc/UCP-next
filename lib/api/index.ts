@@ -44,6 +44,7 @@ export const ucpApi = {
   tasks: (market: string) => U<Task[]>("tasks", { query: { market } }),
   assets: (market: string) => U<Asset[]>("assets", { query: { market } }),
   notifications: (market: string) => U<Notification[]>("notifications", { query: { market } }),
+  people: () => U<{ me: string; canManage: boolean; people: { id: string; name: string; email: string; role: string; team: string }[] }>("people"),
   search: (market: string, q: string) => U<{ pages: PageSummary[]; assets: Asset[]; users: User[]; templates: Template[]; models: Model[] }>("search", { query: { market, q } }),
   log: (market: string) => U<AuditEvent[]>("log", { query: { market } }),
   logEvent: (market: string, ev: { type: "content" | "publishing" | "permissions" | "system"; text: string; target?: string; level?: "crit" | "" }) => U<{ ok: true }>("log", { method: "POST", query: { market }, body: JSON.stringify(ev) }),

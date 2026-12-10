@@ -630,8 +630,8 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
                   <td className={`${cell} hidden text-ink-3 @4xl:table-cell`}>{localeOf(n)}</td>
                   <td className={cell}><Pill status={n.status} /></td>
                   <td className={`${cell} hidden truncate text-ink-3 @5xl:table-cell`}>{tplName(n.template) || "—"}</td>
-                  <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={pub?.at} by={pub?.by ? names[pub.by] ?? pub.by : undefined} /></td>
-                  <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={n.lastModified} by={who || undefined} /></td>
+                  <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={pub?.at} by={pub?.by ? names[pub.by] ?? pub.by : undefined} byId={pub?.by} /></td>
+                  <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={n.lastModified} by={who || undefined} byId={n.lastModifiedBy} /></td>
                   <td className={`${cell} text-right whitespace-nowrap`}><RowMenu page={n} canEdit={editable} canPublish={can("publish", n.path)} onAction={onAction} /></td>
                 </tr>; })}</tbody>
               </table>
