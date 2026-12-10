@@ -15,7 +15,7 @@ export type AddHereTarget = { at: number; rect: DOMRect } | { col: { id: string;
 /** Components that make no sense mid-page from this picker: the masthead opens a page, the footnotes close it. */
 const NOT_HERE = ["mast", "footnotes", "columns"];
 
-export function AddHere({ target, groups, allow, onPick, onClose }: { target: AddHereTarget; groups: string[]; /** section policy of the page's template */ allow?: (type: string, section: "main" | "column") => boolean; onPick: (type: string, n: number) => void; onClose: () => void }) {
+export function AddHere({ target, groups, onPick, onClose }: { target: AddHereTarget; groups: string[]; onPick: (type: string, n: number) => void; onClose: () => void }) {
   const inCol = "col" in target;
   const [n, setN] = useState(1);
   const [q, setQ] = useState("");
@@ -23,7 +23,7 @@ export function AddHere({ target, groups, allow, onPick, onClose }: { target: Ad
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const one = n === 1 && !inCol;
-  const list = useMemo(() => BLOCKS.filter((b) => groups.includes(b.group) && !NOT_HERE.includes(b.type) && (one || COLUMN_TYPES.includes(b.type)) && (!allow || (one ? allow(b.type, "main") : allow(b.type, "column") && allow("columns", "main"))) && (!q.trim() || `${b.name} ${b.desc} ${b.group}`.toLowerCase().includes(q.trim().toLowerCase()))), [groups, one, q, allow]);
+  const list = useMemo(() => BLOCKS.filter((b) => groups.includes(b.group) && !NOT_HERE.includes(b.type) && (one || COLUMN_TYPES.includes(b.type)) && (!q.trim() || `${b.name} ${b.desc} ${b.group}`.toLowerCase().includes(q.trim().toLowerCase()))), [groups, one, q]);
   const byGroup = useMemo(() => { const m = new Map<string, typeof list>(); for (const b of list) m.set(b.group, [...(m.get(b.group) ?? []), b]); return [...m]; }, [list]);
   useEffect(() => { search.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {

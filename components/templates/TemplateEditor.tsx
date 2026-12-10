@@ -16,8 +16,6 @@ import { useShellMode } from "@/components/shell/useShellMode";
 import { templateBlocks } from "./TemplatePreview";
 import { tplFolders, tplFolderOf } from "./TemplateLibrary";
 import { useConfirm } from "@/components/ui/Confirm";
-import { SectionPoliciesCard, SectionPoliciesDialog } from "./SectionPolicies";
-import { parsePolicy, type SectionPolicy } from "@/lib/blocks/policies";
 
 type Props = { marketId: string; envId: string; marketName: string; template: Template; templates: Template[]; used: number };
 const ADD_ICON = "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 8.5v7M8.5 12h7";
@@ -36,7 +34,6 @@ export function TemplateEditor({ marketId, envId, marketName, template: t, templ
   const ro = !(user.role === "admin" || can("manage", marketRoot));
   const base = `/${marketId}/${envId}`;
   const [name, setName] = useState(t.name); const [desc, setDesc] = useState(t.desc); const [blocks, setBlocks] = useState<string[]>(t.blocks); const [folder, setFolder] = useState(tplFolderOf(t)); const [markets, setMarkets] = useState<string[]>(t.markets ?? []);
-  const [policy, setPolicy] = useState<SectionPolicy>(() => parsePolicy(t.policy)); const [polOpen, setPolOpen] = useState(false);
   const [sel, setSel] = useState<number | null>(null); const [deskLeft, setDeskLeft] = useState(!ro); const [deskRight, setDeskRight] = useState(true);
   /* phones: no side rails, panels open full screen from the top bar and start closed */
   const { phone } = useShellMode(); const [phoneLeft, setPhoneLeft] = useState(false); const [phoneRight, setPhoneRight] = useState(false);
@@ -135,14 +132,11 @@ export function TemplateEditor({ marketId, envId, marketName, template: t, templ
             <div className="border border-line rounded-lg p-3 bg-surface-2"><div className="text-xs text-ink-2 font-medium mb-1">Always on the page</div><p className="text-xs text-ink-3">HSBC menu, breadcrumb and footer. They come from the site and are the same on every page.</p></div>
             <div className="border border-line rounded-lg p-3"><div className="text-xs text-ink-2 font-medium mb-1">Blocks, top to bottom</div>
               {blocks.length ? <ol className="grid gap-0.5">{blocks.map((b, i) => <li key={`${b}-${i}`}><button type="button" onClick={() => setSel(i)} className={`w-full flex items-center gap-2 text-left rounded px-1.5 py-1 ${sel === i ? "bg-brand-soft text-brand-hover font-medium" : "hover:bg-surface-2"}`}><span className="w-5 h-5 rounded-full grid place-items-center text-xs bg-surface-3 text-ink-2 flex-none">{i + 1}</span><span className="truncate">{BLOCK_BY_TYPE[b]?.name ?? b}</span></button></li>)}</ol> : <p className="text-xs text-ink-3">No blocks yet.</p>}</div>
-            <SectionPoliciesCard policy={policy} readOnly={ro} onEdit={() => setPolOpen(true)} />
             <p className="text-xs text-ink-3">Used by {used} page{used === 1 ? "" : "s"}. Changing the template does not change pages already created with it.</p>
             {!ro && t.id !== "blank" && <button className="btn btn-sm btn-secondary text-crit justify-center" onClick={del}>Delete template</button>}
           </div>
         </aside>}
       </div>
-      {polOpen && <SectionPoliciesDialog templateName={name || t.id} used={used} policy={policy} onClose={() => setPolOpen(false)}
-        onSave={async (p) => { setPolOpen(false); setPolicy(p); try { await repoApi.setProps(`${PATHS.templates}/${t.id}`, { "ucp:policy": JSON.stringify(p) }, { text: `changed the section policies of template ${name || t.id}` }); say("Section policies saved"); } catch (e) { say(errText(e)); } }} />}
       {toast && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background px-4 py-2.5 rounded-lg text-sm z-50">{toast}</div>}
     </div>
   );

@@ -17,7 +17,6 @@ import { MessageSettings } from "./panels/MessageSettings";
 import { FormContract } from "@/components/forms/FormContract";
 import { MessageContract } from "@/components/messaging/MessageContract";
 import { AddHere, type AddHereTarget } from "./AddHere";
-import { parsePolicy, allowedIn, underMax } from "@/lib/blocks/policies";
 import { ReviewChainDialog, ChainBar, ChangesDialog } from "./ReviewChain";
 import { chainOf, stepDeciders, type ChainStep, type ReviewChain } from "@/lib/ucp/types";
 import { RenderBlock, SiteChrome, MessageChrome, FormChrome, AssetsContext, EntitiesContext, InlineEditContext } from "@/lib/blocks/Render";
@@ -65,7 +64,7 @@ import { normalizeRich, cellSafe, toPlain } from "@/lib/blocks/richtext";
 import { useRouter } from "next/navigation";
 import { permForStatus } from "@/lib/ucp/perms";
 
-type Props = { marketId: string; envId: string; marketName: string; flag: string; domain: string; locale: string; envName: string; root: string; page: PageView; /** Open straight into the visitor preview (?preview=1). */ startInPreview?: boolean; names?: Record<string, string>; models?: ContentModelInfo[]; entities?: ResolvedEntities; /** forms only: the page the form is shown on */ host?: { path: string; title: string }; /** the template's section policy (JSON) and the template name */ policy?: { json: string; name: string } };
+type Props = { marketId: string; envId: string; marketName: string; flag: string; domain: string; locale: string; envName: string; root: string; page: PageView; /** Open straight into the visitor preview (?preview=1). */ startInPreview?: boolean; names?: Record<string, string>; models?: ContentModelInfo[]; entities?: ResolvedEntities; /** forms only: the page the form is shown on */ host?: { path: string; title: string } };
 type RightTab = "block" | "page" | "content" | "ai" | "insights" | "comments" | "jira" | "history";
 type PageField = "description" | "title";
 /** One page-level AI task: prompt → plan → run → review. `results` keeps the snapshot around each op so it can be undone alone. */
@@ -141,8 +140,7 @@ const EMPTY_NAMES: Record<string, string> = {}; const EMPTY_MODELS: ContentModel
 /** Line icon in the rail style (1.7 stroke, round joins) for the top bar buttons. */
 function Ico({ d }: { d: string }) { return <svg viewBox="0 0 24 24" className="w-4 h-4 stroke-current fill-none flex-none" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>; }
 
-export function Builder({ marketId, envId, marketName, flag, domain, locale, envName, root, page, startInPreview = false, names = EMPTY_NAMES, models = EMPTY_MODELS, entities: initialEntities = EMPTY_ENTS, host, policy: policyIn }: Props) {
-  const policy = useMemo(() => (policyIn ? parsePolicy(policyIn.json) : undefined), [policyIn]);
+export function Builder({ marketId, envId, marketName, flag, domain, locale, envName, root, page, startInPreview = false, names = EMPTY_NAMES, models = EMPTY_MODELS, entities: initialEntities = EMPTY_ENTS, host }: Props) {
   const { can, user } = useSession(); const isAdmin = user.role === "admin" || !!user.perms.root?.manage;
   /* Pages → Lock: nobody else changes a locked page (whoever locked it and site admins still can) */
   const pageLock = (() => { const raw = page.meta?.["ucp:pageLock"]; if (typeof raw !== "string" || !raw) return null; try { return JSON.parse(raw) as { by: string; name: string; at: string }; } catch { return null; } })();
@@ -346,8 +344,6 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
   /* `at` is where a drag dropped it; without one the block goes after the selection, or at the
      end when nothing is selected — which is off-screen on a long page, so we scroll to it. */
   const add = (type: string, at?: number) => { if (channel === "email" && emailRegion(type) !== "body") { const ex = blocksRef.current.find((x) => x.type === type); if (ex) { select(ex.id); revealBlock(ex.id); openCfgPanel(ex.id); say(`${BLOCK_BY_TYPE[type].name} is part of the fixed ${emailRegion(type)}: edit it here`); return; } }
-    if (!allowedIn(policy, "main", type)) { say(`${BLOCK_BY_TYPE[type].name} is not allowed on pages from this template`); return; }
-    if (!underMax(policy, blocksRef.current, type)) { say(`This template allows at most ${policy?.max[type]} ${BLOCK_BY_TYPE[type].name}`); return; }
     const nb = makeBlock(type); mutate((b) => { const i = at ?? (sel ? b.findIndex((x) => x.id === sel) + 1 : b.length); const c = b.slice(); c.splice(i, 0, nb); return c; }); select(nb.id); revealBlock(nb.id); say(`${BLOCK_BY_TYPE[type].name} added · click Edit to fill it in`); };
 
   /* ---- "Add here": the line between two components, and an empty column's "+ Add" ----
@@ -921,7 +917,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
   /** Why the page cannot be changed right now (Add, Configure and AI are veiled; insights, settings, entities and history stay open); "" when it can. */
   const lockReason = lockedByOther ? `Locked by ${pageLock!.name}. Ask them or a site admin to unlock it in Pages.` : !canEdit ? "You don't have Edit on this folder. Ask a site admin to grant it." : inAuthor ? `The page is in the author's review${assigneeName ? ` with ${assigneeName}` : ""}. Editing takes it out of the review queue.` : status === "reviewed" ? "The author's review is done. Editing takes it back to a draft." : status === "bizreview" ? "The page is in business review. Editing takes it out of the review queue." : status === "approved" || status === "scheduled" ? "The page passed review and is ready to publish. Editing sends it back through review." : status === "published" ? "The page is live. Click Edit to change it; the live version stays online until you publish again." : "";
   const veilEdit = canEdit ? () => void goEdit("blocks") : undefined;
-  const insightMeta = useMemo(() => ({ title, description, template: page.template, status, locale, assets: assetMap, entities, policy, templateName: policyIn ? `the ${policyIn.name} template` : undefined }), [title, description, page.template, status, locale, assetMap, entities, policy, policyIn]);
+  const insightMeta = useMemo(() => ({ title, description, template: page.template, status, locale, assets: assetMap, entities }), [title, description, page.template, status, locale, assetMap, entities]);
   /* One pass over the insights: how many Must-fix items there are, and which blocks they point at.
      The second is what the preview marks, so the author can see where the problems are on the page
      instead of reading a list and hunting for them. */
@@ -1168,7 +1164,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
             {blocks.length > 0 && gap(blocks.length)}
             {isForm && <FormNav blocks={blocks} view={formView} layout={flow.layout} onView={goForm} onEdit={(id) => { select(id); configure(id); }} preview={preview} />}</ChromeFor></InlineEditContext.Provider></EntitiesContext.Provider></AssetsContext.Provider></div>; })()}
           </div>
-          {addHere && <AddHere target={addHere} groups={groupsFor(channel, isForm)} allow={(type, section) => allowedIn(policy, section, type) && underMax(policy, blocks, type)} onPick={pickHere} onClose={() => setAddHere(null)} />}
+          {addHere && <AddHere target={addHere} groups={groupsFor(channel, isForm)} onPick={pickHere} onClose={() => setAddHere(null)} />}
           {editing && <div data-ui className="absolute left-1/2 -translate-x-1/2 bottom-6 flex gap-1 bg-foreground rounded-lg p-1 shadow-xl z-20 text-white text-xs" onMouseDown={(e) => e.preventDefault()}><span className="px-2 py-1.5 text-white/70">Editing text</span><button className="px-2.5 py-1.5 rounded hover:bg-white/15 inline-flex items-center" title="Choose content from an entity (or type {{ to insert at the cursor)" aria-label="Choose content from an entity" onClick={() => { setTokTyped(false); setContentPick({ target: "inline", label: "this text" }); }}><ContentIcon /></button><button className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-good font-medium" onClick={() => { commitInline(true); say("Saved"); }}><Check className="size-3.5" strokeWidth={2} aria-hidden />Save</button><button className="inline-flex items-center gap-1 px-3 py-1.5 rounded hover:bg-white/15" onClick={() => commitInline(false)}><svg viewBox="0 0 24 24" aria-hidden className="size-3.5 fill-none stroke-current" strokeWidth={1.8} strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>Cancel</button></div>}
           {(patternMode || multi.length > 0) && !preview && <div data-ui role="toolbar" aria-label="Design pattern selection" className="absolute left-1/2 -translate-x-1/2 bottom-6 flex items-center gap-1 bg-foreground rounded-lg p-1 shadow-xl z-20 text-white text-xs" onMouseDown={(e) => e.preventDefault()}>
             <span className="flex items-center gap-2 px-2.5 py-1.5"><svg viewBox="0 0 24 24" className="w-4 h-4 stroke-current fill-none" strokeWidth={1.8} strokeLinejoin="round" aria-hidden><path d={PATTERN_ICON} /></svg><b>New design pattern</b></span>
