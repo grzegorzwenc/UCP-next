@@ -1054,7 +1054,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
             </button>}
             {/* No `focus` branch here: this whole bar is `{!focus && …}`, so an "Exit preview" button
                 placed in it could never render. The preview's way out is the fixed control below. */}
-            {(isForm || (isMsg && channel)) && status === "published" && <button type="button" className="btn btn-sm btn-secondary" onClick={() => setContractOpen(true)} title={isForm ? "The definition the Forms solution reads" : "How MDP fetches this published message"}>API contract</button>}
+            {(isForm || (isMsg && channel)) && status === "published" && <button type="button" className="btn btn-sm btn-secondary" onClick={() => setContractOpen(true)} title={isForm ? "The definition the Forms solution reads" : "How MDX fetches this published message"}>API contract</button>}
             {!canEdit
                 ? <span className="inline-flex items-center gap-1 whitespace-nowrap px-1.5 text-xs text-ink-3" title={lockedByOther ? `Locked by ${pageLock!.name}` : "Ask a site admin for Edit on this folder"}><Lock className="size-3" strokeWidth={1.5} aria-hidden />Read-only</span>
                 : locked

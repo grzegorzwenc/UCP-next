@@ -17,7 +17,7 @@ import { stockPhoto } from "@/lib/blocks/photo";
  *   GET /api/delivery/v1/models                             all models
  *   GET /api/delivery/v1/models/<id>                        JSON Schema
  *   GET /api/delivery/v1/assets/<id>/<rendition>            asset (data URL redirect for mock uploads)
- *   GET /api/delivery/v1/messages?market=uk&channel=sms     published messages (MDP / MDX)
+ *   GET /api/delivery/v1/messages?market=uk&channel=sms     published messages (MDX)
  *   GET /api/delivery/v1/messages/<id>?market=uk            one published message: the frozen, approved version
  *   GET /api/delivery/v1/schemas/messages/<channel>         JSON Schema of the message contract
  *   GET /api/delivery/v1/forms?market=uk                    published form definitions
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ op: string[
   }
 
   if (head === "messages") {
-    /* messages are pages under <market>/messaging, built in the page builder; MDP gets the published ones */
+    /* messages are pages under <market>/messaging, built in the page builder; MDX gets the published ones */
     const loc = mk.locales?.[0] ?? "en-GB"; const origin = req.nextUrl.origin; const mroot = `${mk.root}/${MESSAGING_FOLDER}`;
     const img = (id: string) => (id === "hsbc-logo" ? `${origin}/hsbc-logo.svg` : `${origin}${stockPhoto(id)}`); // the DAM rendition URL on the real backend
     if (!rest.length) { const ch = q.get("channel"); const items = (await allPages(mroot)).filter((p) => !p.isFolder && p.status === "published" && channelOf(p.template) && (!ch || channelOf(p.template) === ch)); return json({ items: items.map((p) => ({ id: p.path.slice(mroot.length + 1), channel: channelOf(p.template), name: p.title, publishedAt: p.lastModified, _links: { self: `/v1/messages/${p.path.slice(mroot.length + 1)}?market=${mid}` } })), total: items.length }); }

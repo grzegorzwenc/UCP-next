@@ -42,13 +42,13 @@ export function MessageSettings({ channel, template, title, onTitle, blocks, sta
     </S>
     <S t="Checks before review" {...sp("Checks before review")}>
       {checks.length ? <ul className="grid gap-1 text-xs">{checks.map((c) => <li key={c} className="text-crit">● {c}</li>)}</ul> : <p className="text-xs text-good flex items-center gap-1"><Check className="size-3.5" aria-hidden />Nothing to fix</p>}
-      <p className="text-xs text-ink-3">Personalisation such as {"{{firstName}}"} is filled in by MDP for each customer.</p>
+      <p className="text-xs text-ink-3">Personalisation such as {"{{firstName}}"} is filled in by MDX for each customer.</p>
     </S>
-    <S t="Delivery to MDP" {...sp("Delivery to MDP")}>
-      <div className="text-xs"><span className={`inline-flex items-center gap-1.5 ${live ? "text-good" : "text-ink-3"}`}><span className={`size-1.5 rounded-full ${live ? "bg-good" : "bg-ink-4"}`} aria-hidden />{live ? "Published · MDP can fetch it" : "Not available to MDP until published"}</span></div>
+    <S t="Delivery to MDX" {...sp("Delivery to MDX")}>
+      <div className="text-xs"><span className={`inline-flex items-center gap-1.5 ${live ? "text-good" : "text-ink-3"}`}><span className={`size-1.5 rounded-full ${live ? "bg-good" : "bg-ink-4"}`} aria-hidden />{live ? "Published · MDX can fetch it" : "Not available to MDX until published"}</span></div>
       <code className="text-[11px] break-all bg-surface-2 border border-line px-2 py-1.5">GET /api/delivery/v1/messages/{id}?market={marketId}</code>
       <button type="button" className="btn btn-sm btn-secondary justify-center" disabled={!live} title={live ? undefined : "Available once the message is published"} onClick={onContract}>Show API contract</button>
-      <p className="text-xs text-ink-3">MDP owns audiences, scheduling and sending. UCP hands over the approved content.</p>
+      <p className="text-xs text-ink-3">MDX owns audiences, scheduling and sending. UCP hands over the approved content.</p>
     </S>
     <S t="Technical" {...sp("Technical")}><div className="text-xs text-ink-2 font-medium">Repository path (JCR)<div className="bdl-field mt-1 !bg-surface-2 break-all font-normal">{path}/jcr:content</div></div></S>
   </div>;

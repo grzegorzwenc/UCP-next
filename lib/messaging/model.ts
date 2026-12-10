@@ -1,9 +1,9 @@
 /**
- * Messaging: e-mail, SMS, push and pop-up messages for the messaging delivery platform (MDP/MDX).
+ * Messaging: e-mail, SMS, push and pop-up messages for the messaging delivery platform (MDX).
  *
  * A message is a page under <market>/messaging, built in the same page builder from message templates and
  * message components, and taken through the same workflow (build → review → business review → ready →
- * published). This file turns a published message into the contract MDP consumes
+ * published). This file turns a published message into the contract MDX consumes
  * (/api/delivery/v1/messages/<id>), and describes that contract as JSON Schema. Client-safe.
  */
 import type { Channel } from "@/lib/blocks/registry";
@@ -16,7 +16,7 @@ type Comp = { resourceType: string; props: Record<string, unknown> };
 const typeOf = (c: Comp) => c.resourceType.split("/").pop() ?? "";
 const str = (v: unknown) => (v === undefined || v === null ? "" : String(v));
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-/** Rich text in components is stored as safe HTML; MDP gets plain text where a channel has no markup. */
+/** Rich text in components is stored as safe HTML; MDX gets plain text where a channel has no markup. */
 const plain = (v: unknown) => str(v).replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>\s*<p>/gi, "\n\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
 
 export const variablesIn = (x: unknown) => [...new Set([...JSON.stringify(x).matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]))];
@@ -44,7 +44,7 @@ export function emailHtml(comps: Comp[], img: (id: string) => string) {
 
 export type MessageMeta = { id: string; name: string; channel: Channel; status: string; locale: string; market: string; updatedAt?: string; updatedBy?: string };
 
-/** What MDP receives for one published message. */
+/** What MDX receives for one published message. */
 export function messagePayload(m: MessageMeta, comps: Comp[], img: (id: string) => string) {
   let content: Record<string, unknown> = {};
   const one = (t: string) => comps.find((c) => typeOf(c) === t)?.props ?? {};
@@ -71,7 +71,7 @@ export function messageSchema(channel: Channel): Record<string, unknown> {
   };
   return { $schema: "https://json-schema.org/draft/2020-12/schema", $id: `ucp/messages/${channel}/${CONTRACT_VERSION}`, title: `UCP ${CHANNEL_LABEL[channel]} message`, type: "object",
     required: ["contractVersion", "id", "channel", "market", "locale", "status", "content"],
-    properties: { contractVersion: { const: CONTRACT_VERSION }, id: s("Message id: its path under Messaging"), channel: { const: channel }, market: s("Market id"), locale: s("BCP 47 locale"), name: s("Message title"), status: { const: "published" }, publishedAt: { type: ["string", "null"], format: "date-time" }, publishedBy: { type: ["string", "null"] }, variables: { type: "array", items: { type: "string" }, description: "Placeholders MDP fills per recipient, written {{name}}" }, content: content[channel] } };
+    properties: { contractVersion: { const: CONTRACT_VERSION }, id: s("Message id: its path under Messaging"), channel: { const: channel }, market: s("Market id"), locale: s("BCP 47 locale"), name: s("Message title"), status: { const: "published" }, publishedAt: { type: ["string", "null"], format: "date-time" }, publishedBy: { type: ["string", "null"] }, variables: { type: "array", items: { type: "string" }, description: "Placeholders MDX fills per recipient, written {{name}}" }, content: content[channel] } };
 }
 
 export function publishEvent(m: { id: string; channel: Channel }, market: string) {
