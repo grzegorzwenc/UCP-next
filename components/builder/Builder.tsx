@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import type { Block, PageView, PageStatus } from "@/lib/api/types";
 import { repoApi, ucpApi, ApiError } from "@/lib/api";
 import { blocksToComponents, componentsToBlocks } from "@/lib/repo/mapping";
-import { BLOCK_BY_TYPE, makeBlock, lines, joinLines, missingRequired, TEMPLATES, channelOf, groupsFor, isMessagingPath, emailRegion, arrangeEmail, MESSAGING_FOLDER, isFormTemplate, isFormsPath, FORMS_FOLDER } from "@/lib/blocks/registry";
+import { BLOCK_BY_TYPE, makeBlock, lines, joinLines, missingRequired, findDeep, mapDeep, makeColumns, columnsOf, TEMPLATES, channelOf, groupsFor, isMessagingPath, emailRegion, arrangeEmail, MESSAGING_FOLDER, isFormTemplate, isFormsPath, FORMS_FOLDER } from "@/lib/blocks/registry";
 import { FormSettings } from "./panels/FormSettings";
 import { FormFlowPanel, FormNav, FormPageSwitch, FormProgress, RuleChips, SubmitPageView, hiddenOnView, viewOfBlock } from "./panels/FormFlow";
 import { RuleList, useFormFlow, type FormView } from "@/components/forms/rules";
@@ -16,6 +16,7 @@ import { FIELD_TYPES as FORM_FIELD_TYPES } from "@/lib/forms/model";
 import { MessageSettings } from "./panels/MessageSettings";
 import { FormContract } from "@/components/forms/FormContract";
 import { MessageContract } from "@/components/messaging/MessageContract";
+import { AddHere, type AddHereTarget } from "./AddHere";
 import { RenderBlock, SiteChrome, MessageChrome, FormChrome, AssetsContext, EntitiesContext, InlineEditContext } from "@/lib/blocks/Render";
 import { bindingsOf, hasTokens, type ResolvedEntities } from "@/lib/ucp/tokens";
 import type { Bindings } from "@/lib/ucp/types";
@@ -319,7 +320,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     past.current = [...past.current, blocksRef.current];
     setBlocks(next); select(null); touched();
   };
-  const setProp = (id: string, k: string, v: unknown) => mutate((b) => b.map((x) => (x.id === id ? { ...x, props: { ...x.props, [k]: v } } : x)));
+  const setProp = (id: string, k: string, v: unknown) => mutate((b) => mapDeep(b, id, (x) => ({ ...x, props: { ...x.props, [k]: v } }))); // also reaches components inside columns
   const blockName = (id: string) => { const b = blocksRef.current.find((x) => x.id === id); return b ? BLOCK_BY_TYPE[b.type].name : "Component"; };
   /** Review: pick a text, an asset or a component to comment on (like Build the page, but nothing is edited). */
   const pickForComment = (el: HTMLElement) => { const t = pickAt(el, blockName); if (!t) return; setCommentTarget(t); if (focus) setFloatOpen(true); else { setRightTab("comments"); setRight(true); } };
@@ -337,6 +338,20 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
      end when nothing is selected — which is off-screen on a long page, so we scroll to it. */
   const add = (type: string, at?: number) => { if (channel === "email" && emailRegion(type) !== "body") { const ex = blocksRef.current.find((x) => x.type === type); if (ex) { select(ex.id); revealBlock(ex.id); openCfgPanel(ex.id); say(`${BLOCK_BY_TYPE[type].name} is part of the fixed ${emailRegion(type)}: edit it here`); return; } }
     const nb = makeBlock(type); mutate((b) => { const i = at ?? (sel ? b.findIndex((x) => x.id === sel) + 1 : b.length); const c = b.slice(); c.splice(i, 0, nb); return c; }); select(nb.id); revealBlock(nb.id); say(`${BLOCK_BY_TYPE[type].name} added · click Edit to fill it in`); };
+
+  /* ---- "Add here": the line between two components, and an empty column's "+ Add" ----
+     Website pages only: e-mails, messages and forms keep their fixed structure. */
+  const [addHere, setAddHere] = useState<AddHereTarget | null>(null);
+  const canAddHere = canEdit && !locked && !preview && !focus && !channel && !isForm && !reviewMode;
+  const pickHere = (type: string, n: number) => { const t = addHere; setAddHere(null); if (!t) return;
+    if ("col" in t) { const nb = makeBlock(type); mutate((b) => mapDeep(b, t.col.id, (c) => ({ ...c, props: { ...c.props, cols: columnsOf(c).map((col, k) => (k === t.col.k ? [...col, nb] : col)) } }))); select(t.col.id); say(`${BLOCK_BY_TYPE[type].name} added to the ${t.col.label.toLowerCase()}`); return; }
+    if (n === 1) { add(type, t.at); return; }
+    const nb = makeColumns(n, makeBlock(type)); mutate((b) => { const c = b.slice(); c.splice(t.at, 0, nb); return c; }); select(nb.id); revealBlock(nb.id);
+    say(`${n} columns added · ${BLOCK_BY_TYPE[type].name} is in the first column`); };
+  const COL_LABEL = [["Left column", "Right column"], ["Left column", "Middle column", "Right column"]];
+  const openColAdd = (btn: HTMLElement) => { const [id, k] = (btn.dataset.colAdd ?? "").split("|"); const c = findDeep(blocksRef.current, id); if (!c) return; const n = columnsOf(c).length;
+    setAddHere({ col: { id, k: Number(k), label: COL_LABEL[n - 2]?.[Number(k)] ?? `Column ${Number(k) + 1}` }, rect: btn.getBoundingClientRect() }); };
+  const gap = (at: number) => canAddHere && !patternMode && <div data-ui className={`add-gap ${addHere && "at" in addHere && addHere.at === at ? "open" : ""}`}><button type="button" aria-label="Add a component here" onClick={(e) => { e.stopPropagation(); setAddHere({ at, rect: e.currentTarget.querySelector("span")!.getBoundingClientRect() }); }}><span><i aria-hidden>+</i>Add here</span></button></div>;
 
   /* ---- Drag a component from the palette onto the page ----
      Native HTML5 drag: the palette rows are the source, the canvas is the target, and a line
@@ -454,13 +469,13 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     const el = editingEl.current; if (!editing || !el) return; const { key, original } = editing; editingEl.current = null; setTokTyped(false); el.contentEditable = "false"; el.classList.remove("editing"); scrollGuard.current?.(); scrollGuard.current = null;
     // formatted text: save the cleaned markup; cancelling remounts it from the stored value
     if (el.dataset.rich !== undefined) { setInlineGen((g) => g + 1);
-      if (save) { const [id, f, r, c] = key.split("|"); const v = normalizeRich(el.innerHTML, el.dataset.rich !== "inline"); const b = blocks.find((x) => x.id === id);
+      if (save) { const [id, f, r, c] = key.split("|"); const v = normalizeRich(el.innerHTML, el.dataset.rich !== "inline"); const b = findDeep(blocks, id);
         if (r === undefined) setProp(id, f, v); else if (b) { const rows = lines(b.props[f]); if (rows[Number(r)]) { rows[Number(r)][Number(c)] = cellSafe(v); setProp(id, f, joinLines(rows)); } } }
       setEditing(null); return; }
     if (el.dataset.raw !== undefined || hasTokens(el.innerText)) setInlineGen((g) => g + 1); // token spans change shape (raw ↔ resolved): remount them instead of patching the DOM the browser edited
     if (!save) { el.innerText = original; setEditing(null); return; }
     const [id, f, r, c] = key.split("|"); const v = el.innerText.replace(/\n+$/, "").replace(/\|/g, "/");
-    const b = blocks.find((x) => x.id === id); if (!b) { setEditing(null); return; }
+    const b = findDeep(blocks, id); if (!b) { setEditing(null); return; }
     if (r === undefined) setProp(id, f, v);
     else if (r === "p") { const paras = String(b.props[f] ?? "").split(/\n\s*\n/); paras[Number(c)] = v; setProp(id, f, paras.join("\n\n")); }
     else { const rows = lines(b.props[f]); if (rows[Number(r)]) { rows[Number(r)][Number(c)] = v; setProp(id, f, joinLines(rows)); } }
@@ -710,7 +725,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     if (qcMode) { const t = qcAt(e.target as HTMLElement); e.preventDefault(); if (qcPinned && (!t || (t.id === qcTarget?.id && t.field === qcTarget?.field))) { setQcPinned(false); } else if (t) { setQcTarget(t); setQcPinned(true); setQcOpen(true); } return; }
     if (reviewMode) { const t = e.target as HTMLElement; if (t.closest("[data-ui]")) return; if (t.closest(".cblk")) { e.preventDefault(); pickForComment(t); } return; }
     if (preview) return;
-    const t = e.target as HTMLElement; if (t.closest("[data-ui]")) return;
+    const t = e.target as HTMLElement; const colAdd = t.closest<HTMLElement>("[data-col-add]"); if (colAdd && canAddHere && !patternMode) { e.stopPropagation(); openColAdd(colAdd); return; } if (t.closest("[data-ui]")) return;
     if (patternMode) { const pb = t.closest<HTMLElement>(".cblk"); e.preventDefault(); if (pb) toggleMulti(pb.dataset.id!); return; }
     const blk = t.closest<HTMLElement>(".cblk"); if (!blk) { if (editing) commitInline(true); select(null); return; }
     const id = blk.dataset.id!; const ie = t.closest<HTMLElement>(".ie");
@@ -1106,7 +1121,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
             <AssetsContext.Provider value={assetMap}><EntitiesContext.Provider value={entities}><InlineEditContext.Provider value={inlineCtx}><ChromeFor channel={channel} host={isForm ? { title: host?.title ?? "Host page", crumbs: (host?.path.replace(root, "") ?? "").split("/").filter(Boolean) } : undefined} marketName={marketName} crumbs={[...rel.split("/").filter(Boolean).slice(0, -1), title]} device={shownDevice}>
               {isForm && flow.layout === "wizard" && <FormProgress blocks={blocks} view={formView} submitTitle={flow.submitPage.heading} />}
               {isForm && formView.page === "submit" && <SubmitPageView blocks={blocks} flow={flow} onView={goForm} onEdit={() => openRight("page")} onEditButton={() => { openRight("page"); setTimeout(() => document.getElementById("fs-submit-button")?.scrollIntoView({ block: "start", behavior: "smooth" }), 120); }} preview={preview} />}
-              {blocks.length ? blocks.map((b, i) => { const line = dropAt === i && <div data-ui aria-hidden className="relative z-20 -my-px h-0.5 bg-brand" />; return <Fragment key={b.id}>{channel === "email" && guides && <EmailRegionLabel blocks={blocks} i={i} />}{line}{(() => { const isSel = sel === b.id; const def = BLOCK_BY_TYPE[b.type]; return <div key={b.id} data-id={b.id} className={`cblk ${isSel ? "sel" : ""} ${commentTarget?.id === b.id && !commentTarget.field ? "cmt-target" : ""} ${isSel && mode === "edit" ? "editmode" : ""} ${b.props.hidden ? "hidden-blk" : ""} ${b.props.locked ? "locked" : ""} ${multi.includes(b.id) ? "multi" : ""} ${movingId === b.id ? "opacity-40" : ""} ${crit.blocks.has(b.id) ? "crit-blk" : ""} ${qcFlash === b.id ? "qc-flash" : ""} ${isForm && hiddenOnView(blocks, i, formView, flow.layout) ? "hidden!" : ""}`} tabIndex={0}>
+              {blocks.length ? blocks.map((b, i) => { const line = dropAt === i && <div data-ui aria-hidden className="relative z-20 -my-px h-0.5 bg-brand" />; return <Fragment key={b.id}>{channel === "email" && guides && <EmailRegionLabel blocks={blocks} i={i} />}{line}{i > 0 && gap(i)}{(() => { const isSel = sel === b.id; const def = BLOCK_BY_TYPE[b.type]; return <div key={b.id} data-id={b.id} className={`cblk ${isSel ? "sel" : ""} ${commentTarget?.id === b.id && !commentTarget.field ? "cmt-target" : ""} ${isSel && mode === "edit" ? "editmode" : ""} ${b.props.hidden ? "hidden-blk" : ""} ${b.props.locked ? "locked" : ""} ${multi.includes(b.id) ? "multi" : ""} ${movingId === b.id ? "opacity-40" : ""} ${crit.blocks.has(b.id) ? "crit-blk" : ""} ${qcFlash === b.id ? "qc-flash" : ""} ${isForm && hiddenOnView(blocks, i, formView, flow.layout) ? "hidden!" : ""}`} tabIndex={0}>
                 {multi.includes(b.id) && <span className="multi-n" aria-hidden>{multiBlocks.findIndex((x) => x.id === b.id) + 1}</span>}
                 {reviewMode && <span className="cmt-pick" aria-hidden>{commentTarget?.id === b.id ? "Commenting here" : "Click a text or image to comment"}</span>}
                 {!!commentCounts[b.id] && <button type="button" data-ui className="cmt-badge" title={`${commentCounts[b.id]} comment${commentCounts[b.id] === 1 ? "" : "s"} on this component`} onClick={(e) => { e.stopPropagation(); if (focus) setFloatOpen(true); else { setRightTab("comments"); setRight(true); } }}><CommentIcon size={12} />{commentCounts[b.id]}</button>}
@@ -1119,8 +1134,10 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
                 <RenderBlock b={b} /></div>; })()}</Fragment>; })
               : <div className="m-7 p-11 border-2 border-dashed border-line-2 rounded-xl text-center text-ink-2 text-base">How do you want to start this page?<small className="block text-sm text-ink-3 mt-1.5">Pick a layout, or add components one by one from the left.</small><div className="grid grid-cols-3 gap-3 mt-4 text-left">{TEMPLATES.filter((t) => t.blocks.length).slice(0, 3).map((t) => <button key={t.id} className="border border-line-2 bg-surface p-3.5 text-left hover:border-ink" onClick={() => mutate(() => t.blocks.map((x) => makeBlock(x, x === "mast" ? { heading: title } : {})))}><b className="block text-sm">{t.name}</b><small className="text-xs text-ink-3">{t.desc}</small></button>)}</div></div>}
             {dropAt === blocks.length && blocks.length > 0 && <div data-ui aria-hidden className="relative z-20 -my-px h-0.5 bg-brand" />}
+            {blocks.length > 0 && gap(blocks.length)}
             {isForm && <FormNav blocks={blocks} view={formView} layout={flow.layout} onView={goForm} onEdit={(id) => { select(id); configure(id); }} preview={preview} />}</ChromeFor></InlineEditContext.Provider></EntitiesContext.Provider></AssetsContext.Provider></div>; })()}
           </div>
+          {addHere && <AddHere target={addHere} groups={groupsFor(channel, isForm)} onPick={pickHere} onClose={() => setAddHere(null)} />}
           {editing && <div data-ui className="absolute left-1/2 -translate-x-1/2 bottom-6 flex gap-1 bg-foreground rounded-lg p-1 shadow-xl z-20 text-white text-xs" onMouseDown={(e) => e.preventDefault()}><span className="px-2 py-1.5 text-white/70">Editing text</span><button className="px-2.5 py-1.5 rounded hover:bg-white/15 inline-flex items-center" title="Choose content from an entity (or type {{ to insert at the cursor)" aria-label="Choose content from an entity" onClick={() => { setTokTyped(false); setContentPick({ target: "inline", label: "this text" }); }}><ContentIcon /></button><button className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-good font-medium" onClick={() => { commitInline(true); say("Saved"); }}><Check className="size-3.5" strokeWidth={2} aria-hidden />Save</button><button className="inline-flex items-center gap-1 px-3 py-1.5 rounded hover:bg-white/15" onClick={() => commitInline(false)}><svg viewBox="0 0 24 24" aria-hidden className="size-3.5 fill-none stroke-current" strokeWidth={1.8} strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>Cancel</button></div>}
           {(patternMode || multi.length > 0) && !preview && <div data-ui role="toolbar" aria-label="Design pattern selection" className="absolute left-1/2 -translate-x-1/2 bottom-6 flex items-center gap-1 bg-foreground rounded-lg p-1 shadow-xl z-20 text-white text-xs" onMouseDown={(e) => e.preventDefault()}>
             <span className="flex items-center gap-2 px-2.5 py-1.5"><svg viewBox="0 0 24 24" className="w-4 h-4 stroke-current fill-none" strokeWidth={1.8} strokeLinejoin="round" aria-hidden><path d={PATTERN_ICON} /></svg><b>New design pattern</b></span>

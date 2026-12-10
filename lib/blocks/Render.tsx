@@ -1,5 +1,5 @@
 import type { Block } from "@/lib/api/types";
-import { BLOCK_BY_TYPE, lines } from "./registry";
+import { BLOCK_BY_TYPE, columnsOf, lines } from "./registry";
 import { useContext } from "react";
 import { smsSegments } from "./sms";
 import { stockPhoto } from "./photo";
@@ -40,6 +40,11 @@ export function RenderBlock({ b }: { b: Block }) {
       return <div className="s-foot"><h3><T id={id} f="heading">{p.heading || "Additional information"}</T></h3><ol>{lines(p.items).map((r, i) => <li key={i}><T id={id} f="items" r={i} c={0}>{r.join(" | ")}</T></li>)}</ol></div>;
     case "banner":
       return <div className={`s-banner ${p.style === "light" ? "light" : ""}`}><div><h3><T id={id} f="heading">{p.heading}</T></h3><p><T id={id} f="text">{p.text}</T></p></div>{p.cta && <span className="s-cta"><T id={id} f="cta">{p.cta}</T></span>}</div>;
+    case "columns": { const cols = columnsOf(b); const tpl = cols.length === 2 && p.split === "Wide left" ? "2fr 1fr" : cols.length === 2 && p.split === "Wide right" ? "1fr 2fr" : `repeat(${cols.length}, 1fr)`;
+      return <div className="s-cols" style={{ gridTemplateColumns: tpl }}>{cols.map((col, k) => <div className="s-col" key={k} data-col={k}>
+        {col.map((c) => <div className="s-colblk" key={c.id} data-child={c.id}><RenderBlock b={c} /></div>)}
+        {!col.length && <button type="button" data-ui className="s-col-add" data-col-add={`${id}|${k}`}><span aria-hidden>+</span>Add</button>}
+      </div>)}</div>; }
     case "text":
       return <div>{p.heading && <h2 className="s-h2"><T id={id} f="heading">{p.heading}</T></h2>}<RichText k={`${id}|body`} value={p.body} className="s-p" /></div>;
     case "facts":

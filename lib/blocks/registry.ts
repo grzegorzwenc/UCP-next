@@ -29,6 +29,9 @@ export const BLOCKS: BlockDef[] = [
   { type: "banner", group: "Layout", name: "Call-to-action banner", desc: "Dark or light strip with one button",
     fields: [{ k: "heading", l: "Heading", t: "text", req: true }, { k: "text", l: "Text", t: "text" }, { k: "cta", l: "Button label", t: "text" }, { k: "link", l: "Button link", t: "text", mono: true }, { k: "style", l: "Style", t: "select", o: ["dark", "light"] }],
     defaults: { heading: "Ready to get started?", text: "It takes about five minutes to apply online.", cta: "Apply now", link: "#", style: "dark" } },
+  { type: "columns", group: "Layout", name: "Columns", desc: "Two or three columns side by side; each column holds components",
+    fields: [{ k: "split", l: "Split", t: "select", o: ["Equal", "Wide left", "Wide right"], hint: "Wide left / right apply to two columns" }],
+    defaults: { n: 2, split: "Equal" } },
   { type: "text", group: "Content", name: "Rich text", desc: "Heading and paragraphs",
     fields: [{ k: "heading", l: "Heading", t: "text" }, { k: "body", l: "Body", t: "textarea", rich: true, hint: "Enter starts a new paragraph. Use the toolbar for bold, links and lists." }],
     defaults: { heading: "About this account", body: "Write your paragraphs here.\n\nA blank line starts a new paragraph." } },
@@ -112,11 +115,27 @@ export const BLOCKS: BlockDef[] = [
 export const BLOCK_BY_TYPE: Record<string, BlockDef> = Object.fromEntries(BLOCKS.map((b) => [b.type, b]));
 export const GROUPS = [...new Set(BLOCKS.map((b) => b.group))];
 
+/* ---------------- columns: a container block whose columns hold blocks ---------------- */
+/** The most columns a container can have. Tabs and accordions are not offered: a page section is 1, 2 or 3 columns. */
+export const MAX_COLUMNS = 3;
+/** Components that fit inside a column (narrow-safe). Full-width ones (masthead, product tiles, banners, forms) stay on the page. */
+export const COLUMN_TYPES = ["contentmaster", "linktiles", "text", "facts", "rates", "disclaimer"];
+/** A container's columns; missing or short arrays are padded so the column count always matches `n`. */
+export const columnsOf = (b: Block): Block[][] => { const n = Math.min(MAX_COLUMNS, Math.max(2, Number(b.props.n) || 2)); const c = Array.isArray(b.props.cols) ? (b.props.cols as Block[][]) : []; return Array.from({ length: n }, (_, i) => (Array.isArray(c[i]) ? c[i] : [])); };
+/** Every block on the page, including those inside columns. */
+export const flatBlocks = (bs: Block[]): Block[] => bs.flatMap((b) => (b.type === "columns" ? [b, ...columnsOf(b).flat()] : [b]));
+/** Find a block anywhere on the page, including inside columns. */
+export const findDeep = (bs: Block[], id: string): Block | undefined => flatBlocks(bs).find((b) => b.id === id);
+/** Replace one block anywhere on the page (top level or inside a column). */
+export const mapDeep = (bs: Block[], id: string, fn: (b: Block) => Block): Block[] => bs.map((b) => (b.id === id ? fn(b) : b.type === "columns" ? { ...b, props: { ...b.props, cols: columnsOf(b).map((col) => mapDeep(col, id, fn)) } } : b));
+/** A new columns container with `first` (if any) in the first column and the others empty. */
+export const makeColumns = (n: number, first?: Block): Block => makeBlock("columns", { n, cols: Array.from({ length: n }, (_, i) => (i === 0 && first ? [first] : [])) });
+
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export const makeBlock = (type: string, props: Record<string, unknown> = {}): Block => ({ id: uid(), type, props: { ...BLOCK_BY_TYPE[type].defaults, ...props } });
 export const lines = (s: unknown): string[][] => String(s ?? "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split("|").map((x) => x.trim()));
 export const joinLines = (rows: string[][]) => rows.map((r) => r.join(" | ")).join("\n");
-export const missingRequired = (b: Block) => BLOCK_BY_TYPE[b.type].fields.filter((f) => f.req && !toPlain(b.props[f.k]).trim());
+export const missingRequired = (b: Block): Field[] => b.type === "columns" ? columnsOf(b).flat().flatMap(missingRequired) : BLOCK_BY_TYPE[b.type].fields.filter((f) => f.req && !toPlain(b.props[f.k]).trim());
 
 export type Channel = "email" | "push" | "sms" | "inapp";
 export const TEMPLATES: { id: string; name: string; desc: string; blocks: string[]; channel?: Channel; form?: boolean; /** per-block overrides, by index */ props?: Record<number, Record<string, unknown>> }[] = [
