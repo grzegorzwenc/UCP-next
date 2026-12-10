@@ -1,5 +1,5 @@
 import type { PageView, PageSummary, CreatePageInput, PageContentPatch, ComponentNode, Identity, Problem, RepoNode, NodeProps } from "./types";
-import type { Task, Notification, Asset, AuditEvent, User, Template, Model, ModelField, ModelVersion, Entity, EntityValues, Bindings, ReviewerOption, TaskKind, ChainStep, ReviewChain } from "@/lib/ucp/types";
+import type { Task, Notification, Asset, AuditEvent, User, Template, Model, ModelField, ModelVersion, Entity, EntityValues, Bindings, ReviewerOption, TaskKind, ChainStep, ReviewChain, AssetApproval } from "@/lib/ucp/types";
 import type { ResolvedEntities } from "@/lib/ucp/tokens";
 import { ApiError } from "./types";
 import type { DesignPattern, PatternPart } from "@/lib/blocks/patterns";
@@ -57,6 +57,12 @@ export const ucpApi = {
   resolveComment: (market: string, path: string, id: string, resolved: boolean) => U<PageComment[]>("comments/resolve", { method: "POST", query: { market, path }, body: JSON.stringify({ id, resolved }) }),
   deleteComment: (market: string, path: string, id: string) => U<PageComment[]>("comments/delete", { method: "POST", query: { market, path }, body: JSON.stringify({ id }) }),
   publishFiles: (market: string, paths: string[]) => U<{ id: string; name: string; type: string; status: "draft" | "published"; publishedAt?: string; size?: string; folder?: string; thumb?: string }[]>("publish/files", { query: { market, path: paths } }),
+  assetApproval: (market: string, id: string, body: { action: "request"; approver: AssetApproval["approver"]; note?: string } | { action: "approve" | "reject" | "withdraw"; reason?: string }) => U<Asset>("assets/approval", { method: "POST", query: { market, id }, body: JSON.stringify(body) }),
+  quickPublishAsset: (market: string, id: string, note: string) => U<Asset[]>("assets/quick-publish", { method: "POST", query: { market, id }, body: JSON.stringify({ note }) }),
+  unpublishAsset: (market: string, id: string, reason: string) => U<Asset>("assets/unpublish", { method: "POST", query: { market, id }, body: JSON.stringify({ reason }) }),
+  archiveAsset: (market: string, id: string, archived: boolean) => U<{ ok: true }>("assets/archive", { method: "POST", query: { market, id }, body: JSON.stringify({ archived }) }),
+  assetApprovers: (market: string) => U<{ groups: { name: string; members: { id: string; name: string }[] }[]; people: { id: string; name: string; team?: string }[] }>("assets/approvers", { query: { market } }),
+  assetApprovals: (market: string) => U<(Asset & { byName: string })[]>("assets/approvals", { query: { market } }),
   publishAssets: (market: string, ids: string[]) => U<Asset[]>("assets/publish", { method: "POST", query: { market }, body: JSON.stringify({ ids }) }),
   pageReferences: (market: string, paths: string[]) => U<{ path: string; title: string; linkedFrom: { path: string; title: string }[]; files: { id: string; path?: string; name: string; type: string; status: "draft" | "published"; onlyHere?: boolean }[]; entities: { path: string; title: string; usedElsewhere: number }[] }[]>("pages/references", { query: { market, path: paths } }),
   relinkPages: (market: string, from: string, to: string, pages: string[]) => U<{ updated: number }>("pages/relink", { method: "POST", query: { market }, body: JSON.stringify({ from, to, pages }) }),

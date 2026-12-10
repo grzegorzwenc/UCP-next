@@ -20,7 +20,9 @@ import { MARKETS, market as marketById, env as envById } from "@/lib/markets";
 
 export type PublishedItem = { path: string; title: string; when?: string; who?: string; whoId?: string };
 type View = "all" | "backlog" | "mine" | "inreview" | "sendbiz" | "bizwait" | "bizreview" | "ready" | "published";
-type Props = { marketId: string; envId: string; tasks: Task[]; published: PublishedItem[]; view: string };
+/** A file waiting for approval (Publish with approval on an asset). */
+export type AssetTask = { id: string; name: string; type: string; thumb?: string; market: string; by: string; byName: string; approver: string; deciders: string[]; note?: string; at: string };
+type Props = { marketId: string; envId: string; tasks: Task[]; published: PublishedItem[]; files?: AssetTask[]; view: string };
 
 /** Due chip copy: overdueDays > 0 = overdue, 0 = today, -1 = tomorrow, else the date. */
 export function dueLabel(t: Task): { t: string; c: "crit" | "warn" | "" } {
@@ -69,7 +71,8 @@ const VIEWS: { id: View; label: string; empty: string; of: (t: Task, me: string)
  * My tasks: pages by stage of the review flow — Backlog · Ready for review · In review · Reviewed by author / Send to business review · In business review · Ready for publish · Published.
  * Every row has the one action that moves the page on (for the person who may do it), across all markets.
  */
-export function Tasks({ marketId, envId, tasks, published, view: view0 }: Props) {
+export function Tasks({ marketId, envId, tasks, published, files = [], view: view0 }: Props) {
+  const [kinds, setKinds] = useState<"all" | "pages" | "assets">("all");
   const router = useRouter(); const { can, user } = useSession(); const isAdmin = user.role === "admin" || !!user.perms.root?.manage;
   const [view, setView] = useState<View>(() => (VIEWS.some((v) => v.id === view0) ? view0 as View : "all"));
   const [q, setQ] = useState(""); const [mkt, setMkt] = useState("");
@@ -88,6 +91,7 @@ export function Tasks({ marketId, envId, tasks, published, view: view0 }: Props)
   const ofMe = isAdmin ? "" : user.id; // site admins may take their own pages from the Backlog (to walk the whole flow), so for them no page counts as "yours as author" here
   const byView = useMemo(() => Object.fromEntries(VIEWS.map((v) => [v.id, tasks.filter((t) => v.of(t, ofMe) && (!onlyMe || t.assignee === user.id)).filter((t) => match(t.page.path, t.page.title, `${t.from} ${t.assigneeName ?? ""}`)).sort((a, b) => (v.id === "all" ? STAGE_ORDER.indexOf(a.page.status) - STAGE_ORDER.indexOf(b.page.status) : 0) || (a.sentAt ?? "").localeCompare(b.sentAt ?? ""))])) as Record<View, Task[]>, [tasks, q, mkt, user.id, onlyMe]); // eslint-disable-line react-hooks/exhaustive-deps
   const pub = useMemo(() => published.filter((p) => (!onlyMe || p.whoId === user.id) && match(p.path, p.title, p.who ?? "")), [published, q, mkt, onlyMe, user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownFiles = files.filter((f) => (!mkt || f.market === mkt) && (!q || `${f.name} ${f.byName} ${f.approver}`.toLowerCase().includes(q.toLowerCase())) && (!onlyMe || f.deciders.includes(user.id)));
   const count = (v: View) => (v === "published" ? (isAdmin ? pub.length : pub.filter((p) => p.whoId === user.id).length) : byView[v].length);
   /* yours = assigned to you or you are the author; in the Backlog, pages you could take */
   const seenSnap = useSyncExternalStore(subscribeSeen, readSeen, () => "[]"); const seen = useMemo(() => new Set<string>(JSON.parse(seenSnap)), [seenSnap]);
@@ -233,12 +237,25 @@ export function Tasks({ marketId, envId, tasks, published, view: view0 }: Props)
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <label className="flex items-center gap-2 bg-surface border border-line-2 rounded-md px-2.5 py-1.5 min-w-[220px] flex-1 sm:flex-none sm:w-[300px]"><span className="text-ink-3">⌕</span><input className="flex-1 outline-none text-sm bg-transparent" placeholder="Find a page or person" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tasks" /></label>
         <label className="inline-flex items-center gap-2 text-sm text-ink-2 bg-surface border border-line-2 rounded-md px-2.5 py-1.5 cursor-pointer select-none"><input type="checkbox" className="accent-[var(--brand)]" checked={onlyMe} onChange={(e) => setOnlyMe(e.target.checked)} />Only assigned to me</label>
-        <select className="border border-line-2 rounded-md px-2.5 py-1.5 text-sm bg-surface" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort"><option value="new">Sort: new first</option><option value="due">Sort: due date, soonest first</option><option value="due-desc">Sort: due date, latest first</option></select>
-        <select className="border border-line-2 rounded-md px-2.5 py-1.5 text-sm bg-surface" value={mkt} onChange={(e) => setMkt(e.target.value)} aria-label="Filter by market"><option value="">All markets</option>{markets.map((m) => <option key={m.id} value={m.id}>{m.flag} {m.name}</option>)}</select>
+        <select className="border border-line-2 rounded-md px-2.5 py-1.5 text-sm bg-surface !w-auto" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort"><option value="new">Sort: new first</option><option value="due">Sort: due date, soonest first</option><option value="due-desc">Sort: due date, latest first</option></select>
+        <select className="border border-line-2 rounded-md px-2.5 py-1.5 text-sm bg-surface !w-auto" value={kinds} onChange={(e) => setKinds(e.target.value as typeof kinds)} aria-label="Filter by type"><option value="all">All types</option><option value="pages">Pages</option><option value="assets">Assets{files.length ? ` (${files.length})` : ""}</option></select>
+        <select className="border border-line-2 rounded-md px-2.5 py-1.5 text-sm bg-surface !w-auto" value={mkt} onChange={(e) => setMkt(e.target.value)} aria-label="Filter by market"><option value="">All markets</option>{markets.map((m) => <option key={m.id} value={m.id}>{m.flag} {m.name}</option>)}</select>
       </div>
 
+      {/* files waiting for approval sit above the pages: ASSET rows, "Review file" opens the file */}
+      {kinds !== "pages" && (shownFiles.length ? <section className="mb-4 bg-surface border border-line rounded-xl overflow-hidden" aria-label="Files waiting for approval">
+        <h3 className="px-4 py-2 text-xs uppercase tracking-[.08em] font-medium bg-surface-2 text-ink-3">Files waiting for approval · {shownFiles.length}</h3>
+        {shownFiles.map((f) => { const mine = f.deciders.includes(user.id) || isAdmin; return <div key={f.market + f.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5 text-sm">
+          {f.thumb ? <span className="size-10 shrink-0 rounded bg-surface-3 bg-cover bg-center" style={{ backgroundImage: `url(${f.thumb})` }} aria-hidden /> : <span className="grid size-10 shrink-0 place-items-center rounded bg-surface-3 text-[10px] font-medium text-ink-3">{f.type.toUpperCase().slice(0, 3)}</span>}
+          <span className="rounded border border-line-2 px-1.5 py-0.5 text-[10px] font-medium tracking-[.06em] text-ink-2">ASSET</span>
+          <span className="min-w-0 flex-1"><span className="block truncate text-ink">{f.name}</span><span className="block truncate text-xs text-ink-3">{f.by === user.id ? `You asked ${f.approver}` : `${f.byName} asked ${f.approver}`}{f.note ? ` · “${f.note}”` : ""}</span></span>
+          <span className="hidden text-xs text-ink-3 md:inline">{marketById(f.market).flag} {marketById(f.market).name}</span>
+          <Link href={`/${f.market}/${envId}/assets?view=waiting&file=${encodeURIComponent(f.id)}`} className={`btn btn-sm ${mine ? "btn-primary" : "btn-secondary"}`}>{mine ? "Review file" : "Open file"}</Link>
+        </div>; })}
+      </section> : kinds === "assets" ? empty("No file is waiting for approval.") : null)}
+
       {/* backlog: one list; other stages: yours on top, other people below (authors only see their own; site admins see everyone) */}
-      {view === "all" ? board(VIEWS.filter((v) => v.id !== "all").map((v) => {
+      {kinds === "assets" ? null : view === "all" ? board(VIEWS.filter((v) => v.id !== "all").map((v) => {
           /* every stage under the tab names: yours first, then other people's; an empty stage says there is nothing for you there */
           const st = v.id === "backlog" || v.id === "mine" ? "review" : v.id === "inreview" ? "inreview" : v.id === "sendbiz" ? "reviewed" : v.id === "bizreview" || v.id === "bizwait" ? "bizreview" : v.id === "ready" ? "approved" : "published";
           const items = v.id === "published" ? [] : rows.filter((t) => v.of(t, ofMe)); const mine = pub.filter((x) => x.whoId === user.id);

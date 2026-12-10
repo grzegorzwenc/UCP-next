@@ -2,7 +2,7 @@ import "server-only";
 import { repo } from "@/lib/repo";
 import type { RepoNode, PageSummary, NodeProps } from "@/lib/repo";
 import { PATHS } from "@/lib/ucp/paths";
-import type { Asset, AssetType, AuditEvent, AuditType, Bindings, Entity, EntityValues, FormDef, Model, ModelField, ModelVersion, Notification, Perms, ReviewerOption, Role, Task, TaskKind, Template, User } from "@/lib/ucp/types";
+import type { Asset, AssetApproval, AssetType, AuditEvent, AuditType, Bindings, Entity, EntityValues, FormDef, Model, ModelField, ModelVersion, Notification, Perms, ReviewerOption, Role, Task, TaskKind, Template, User } from "@/lib/ucp/types";
 import type { ResolvedEntities } from "@/lib/ucp/tokens";
 import { bindingsOf } from "@/lib/ucp/tokens";
 import { byOrder, sharedFields } from "@/lib/ucp/schema";
@@ -29,7 +29,7 @@ export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").
 
 /* ---------------- assets (/content/dam/<market>/<folder>/<file>) ---------------- */
 const toAsset = (n: RepoNode): Asset => ({ a11y: n.properties["ucp:a11y"] !== undefined ? json<Asset["a11y"]>(n.properties["ucp:a11y"], {}) : undefined, id: str(n.properties["ucp:id"], n.name), path: n.path, name: str(n.properties["jcr:title"], n.name), type: (str(n.properties["dam:type"], "file") as AssetType), size: str(n.properties["dam:size"]), folder: str(n.properties["dam:folder"], n.path.split("/").slice(-2, -1)[0]), width: num(n.properties["dam:width"]), height: num(n.properties["dam:height"]), data: n.properties["ucp:data"] as string | undefined, uploaded: str(n.properties["jcr:created"]) || undefined, uploadedBy: str(n.properties["jcr:createdBy"]) || undefined,
-  /* files from before publishing existed count as live; new uploads start as drafts */ status: str(n.properties["ucp:status"]) === "draft" ? "draft" : "published", publishedAt: str(n.properties["ucp:publishedAt"]) || undefined, publishedBy: str(n.properties["ucp:publishedBy"]) || undefined });
+  /* files from before publishing existed count as live; new uploads start as drafts */ status: str(n.properties["ucp:status"]) === "draft" ? "draft" : "published", publishedAt: str(n.properties["ucp:publishedAt"]) || undefined, publishedBy: str(n.properties["ucp:publishedBy"]) || undefined, approval: n.properties["ucp:approval"] ? json<AssetApproval | undefined>(n.properties["ucp:approval"], undefined) : undefined, archived: n.properties["ucp:archived"] === true || n.properties["ucp:archived"] === "true" || undefined });
 /** Folders nest (`Campaigns/Spring 2026/Hero`): an asset's `folder` is its folder path under the market's DAM root. */
 const DAM_DEPTH = 8;
 const walkDam = (nodes: RepoNode[], at: string, out: { folders: string[]; assets: Asset[] }) => {
@@ -65,6 +65,61 @@ export async function publishAssets(marketId: string, ids: string[], u: User): P
   const all = await listAssets(marketId); const now = new Date().toISOString(); const done: Asset[] = [];
   for (const a of all.filter((x) => ids.includes(x.id) && x.status !== "published")) { await repo().setProps(a.path, { "ucp:status": "published", "ucp:publishedAt": now, "ucp:publishedBy": u.id }); done.push({ ...a, status: "published", publishedAt: now, publishedBy: u.id }); await logEvent(marketId, { type: "publishing", who: u.id, text: `published the file ${a.name}`, target: "assets" }); }
   return done;
+}
+/* ---------------- asset workflow: publish with approval, quick publish, unpublish, archive ----------------
+   Publish with approval: the uploader names one person or a group; one of them approves; the
+   uploader is told and clicks Publish now (no Publish button while it waits). Quick publish is the
+   same as for pages: publishers only, a note, marked in the Audit log. A live file cannot be deleted
+   until it is unpublished; Delete offers Archive (restorable) or Delete for good. */
+const assetById = async (marketId: string, id: string) => { const a = (await listAssets(marketId)).find((x) => x.id === id); if (!a) throw new RepoError(404, "File not found", id); return a; };
+export async function requestAssetApproval(marketId: string, id: string, approver: AssetApproval["approver"], note: string, u: User): Promise<Asset> {
+  const a = await assetById(marketId, id); if (a.status === "published") throw new RepoError(409, "Already live", id);
+  if (!approver?.name || !approver.members?.length) throw new RepoError(400, "Choose who approves it");
+  const ap: AssetApproval = { state: "waiting", approver: { kind: approver.kind === "group" ? "group" : "person", name: approver.name, id: approver.id, members: approver.members }, by: u.id, at: new Date().toISOString(), note: note.trim() || undefined };
+  await repo().setProps(a.path, { "ucp:approval": JSON.stringify(ap) });
+  await logEvent(marketId, { type: "publishing", who: u.id, text: `asked ${ap.approver.name} to approve the file ${a.name}`, target: "assets" });
+  return { ...a, approval: ap };
+}
+export async function decideAssetApproval(marketId: string, id: string, decision: "approve" | "reject" | "withdraw", reason: string, u: User): Promise<Asset> {
+  const a = await assetById(marketId, id); const ap = a.approval; if (!ap || ap.state !== "waiting") throw new RepoError(409, "Nothing is waiting for approval", id);
+  if (decision === "withdraw") { if (ap.by !== u.id && u.role !== "admin") throw new RepoError(403, "Only the person who asked can withdraw it"); await repo().setProps(a.path, { "ucp:approval": null }); await logEvent(marketId, { type: "publishing", who: u.id, text: `withdrew the approval request for ${a.name}`, target: "assets" }); return { ...a, approval: undefined }; }
+  if (!(u.role === "admin" || ap.approver.members.includes(u.id))) throw new RepoError(403, `Waiting for ${ap.approver.name}`);
+  if (decision === "reject" && !reason.trim()) throw new RepoError(400, "Say why");
+  const next: AssetApproval = { ...ap, state: decision === "approve" ? "approved" : "rejected", decidedBy: u.id, decidedAt: new Date().toISOString(), reason: reason.trim() || undefined };
+  await repo().setProps(a.path, { "ucp:approval": JSON.stringify(next) });
+  await logEvent(marketId, { type: "publishing", who: u.id, text: decision === "approve" ? `approved the file ${a.name} · ${await userName(ap.by)} can publish it` : `did not approve the file ${a.name}: ${reason.trim()}`, target: "assets" });
+  return { ...a, approval: next };
+}
+export async function clearAssetApproval(path: string) { await repo().setProps(path, { "ucp:approval": null }); }
+/** Who may put this file live now: publishers, or the person whose request was approved. */
+export const mayPublishAsset = (a: Asset, u: User, root: string) => can(u, "publish", root, root) || (a.approval?.state === "approved" && a.approval.by === u.id);
+export async function quickPublishAsset(marketId: string, id: string, note: string, u: User): Promise<Asset[]> {
+  const mk = marketOf(marketId); if (!can(u, "publish", mk.root, mk.root)) throw new RepoError(403, "Quick publish is for publishers"); if (!note.trim()) throw new RepoError(400, "Say what changed");
+  const a = await assetById(marketId, id); const out = await publishAssets(marketId, [id], u);
+  await repo().setProps(a.path, { "ucp:approval": null }); await logEvent(marketId, { type: "publishing", who: u.id, text: `quick published the file ${a.name} · approval skipped · ${note.trim()}`, target: "assets" });
+  return out;
+}
+export async function unpublishAsset(marketId: string, id: string, reason: string, u: User): Promise<Asset> {
+  const mk = marketOf(marketId); if (!can(u, "publish", mk.root, mk.root)) throw new RepoError(403, "You don't have Publish"); if (!reason.trim()) throw new RepoError(400, "Say why it goes offline");
+  const a = await assetById(marketId, id); if (a.status !== "published") throw new RepoError(409, "Not live", id);
+  await repo().setProps(a.path, { "ucp:status": "draft", "ucp:publishedAt": null, "ucp:publishedBy": null, "ucp:approval": null });
+  await logEvent(marketId, { type: "publishing", who: u.id, text: `unpublished the file ${a.name} · ${reason.trim()}`, target: "assets" });
+  return { ...a, status: "draft", publishedAt: undefined, publishedBy: undefined, approval: undefined };
+}
+export async function archiveAsset(marketId: string, id: string, archived: boolean, u: User): Promise<void> {
+  const a = await assetById(marketId, id); if (archived && a.status === "published") throw new RepoError(409, "Unpublish it first", id);
+  await repo().setProps(a.path, { "ucp:archived": archived ? true : null });
+  await logEvent(marketId, { type: "content", who: u.id, text: `${archived ? "archived" : "restored"} the file ${a.name}`, target: "assets" });
+}
+/** Who can be asked to approve a file: the review groups and people who review or publish. */
+export async function assetApprovers(marketId: string): Promise<{ groups: { name: string; members: { id: string; name: string }[] }[]; people: { id: string; name: string; team?: string }[] }> {
+  const root = marketOf(marketId).root; const users = await listUsers(); const ok = users.filter((x) => can(x, "review", root, root) || can(x, "publish", root, root));
+  return { groups: REVIEW_GROUPS.map((g) => ({ name: g.name, members: g.members.map((id) => users.find((x) => x.id === id)).filter((x): x is User => !!x).map((x) => ({ id: x.id, name: x.name })) })).filter((g) => g.members.length), people: ok.map((x) => ({ id: x.id, name: x.name, team: x.team })) };
+}
+/** Files waiting for this person's approval (My tasks shows them next to pages). */
+export async function assetApprovalTasks(marketId: string, u: User): Promise<(Asset & { byName: string })[]> {
+  const all = (await listAssets(marketId)).filter((a) => a.approval?.state === "waiting" && !a.archived && (u.role === "admin" || a.approval.approver.members.includes(u.id) || a.approval.by === u.id));
+  return Promise.all(all.map(async (a) => ({ ...a, byName: await userName(a.approval!.by) })));
 }
 /** The files a page uses (image fields hold asset ids). */
 /** Every file a page points at: an image field holding its id, or any text, link or button that mentions its id, file name or address (PDFs linked from the copy). */

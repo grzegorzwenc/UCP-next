@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { Asset, AssetA11y } from "@/lib/ucp/types";
 import { a11yGaps } from "@/lib/ucp/schema";
 import { A11yPanel } from "./A11yPanel";
+import { PublishMenu, MoreMenu, RequestApprovalDialog, AssetQuickPublishDialog, AssetUnpublishDialog, AssetDeleteDialog, ApprovalBox } from "./AssetWorkflow";
 import { repoApi, ucpApi, ApiError } from "@/lib/api";
 import { errorText as errText } from "@/lib/api/errors";
 import { useSession } from "@/components/shell/Session";
@@ -34,7 +35,7 @@ import { Badge } from "@/components/shadcn/badge";
 import { useConfirm } from "@/components/ui/Confirm";
 
 type Usage = Record<string, { path: string; title: string; status: string }[]>;
-type Props = { marketId: string; envId: string; marketName: string; root: string; assets: Asset[]; folders: string[]; usage: Usage; locales: string[]; folder: string; view: "" | "unused" | "noalt" };
+type Props = { marketId: string; envId: string; marketName: string; root: string; assets: Asset[]; folders: string[]; usage: Usage; locales: string[]; folder: string; view: "" | "unused" | "noalt" | "waiting" | "archived"; /** ?file=<id>: open this file's details (from My tasks) */ open?: string };
 
 const TYPE_LABEL: Record<string, string> = { image: "IMAGE", pdf: "PDF", svg: "SVG", file: "FILE" };
 const PAGE = 60;
@@ -100,7 +101,7 @@ function UsedOnPages({ used, hrefOf }: { used: { path: string; title: string; st
   </section>;
 }
 
-export function AssetLibrary({ marketId, envId, marketName, root, assets, folders, usage, locales, folder, view }: Props) {
+export function AssetLibrary({ marketId, envId, marketName, root, assets, folders, usage, locales, folder, view, open }: Props) {
   const ask = useConfirm();
   const router = useRouter(); const { can, marketRoot, user } = useSession();
   /** Assets that still miss accessibility info (alt text, or title/language/tagged for documents). */
@@ -114,11 +115,12 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const pick = (id: string, on: boolean) => setPicked((p) => { const n = new Set(p); if (on) n.add(id); else n.delete(id); return n; });
   const [limit, setLimit] = useState(PAGE); const listKey = `${folder}|${view}|${q}|${types.join(",")}`; const [seenKey, setSeenKey] = useState(listKey); if (seenKey !== listKey) { setSeenKey(listKey); setLimit(PAGE); }
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(open ?? null);
   /** The details drawer: null closed, "view" read-only, "edit" the forms and actions. */
-  const [details, setDetails] = useState<"view" | "edit" | null>(null);
+  const [details, setDetails] = useState<"view" | "edit" | null>(open ? "view" : null);
   const [toast, setToast] = useState<string | null>(null); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState<string | null>(null);
   const [newFolder, setNewFolder] = useState(false);
+  /** the publishing dialogs of the open file */ const [flow, setFlow] = useState<null | "approval" | "quick" | "unpublish" | "delete">(null);
   const [sort, setSort] = useState<Sort>({ id: "name", desc: false });
   const [drag, setDrag] = useState(false);
   const uplRef = useRef<HTMLInputElement>(null); const dirRef = useRef<HTMLInputElement>(null); const replRef = useRef<HTMLInputElement>(null);
@@ -126,7 +128,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
   const say = (m: string) => { setErr(null); setToast(m); };
 
   const usedOn = useCallback((id: string) => usage[id] ?? [], [usage]);
-  const list = useMemo(() => assets.filter((a) => (!folder || inFolder(a.folder, folder)) && (view !== "unused" || !usedOn(a.id).length) && (view !== "noalt" || noAlt.includes(a.id)) && (!q || a.name.toLowerCase().includes(q.toLowerCase())) && (!types.length || types.includes(a.type))), [assets, folder, view, q, types, noAlt, usage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useMemo(() => assets.filter((a) => (view === "archived" ? !!a.archived : !a.archived) && (view !== "waiting" || a.approval?.state === "waiting") && (!folder || inFolder(a.folder, folder)) && (view !== "unused" || !usedOn(a.id).length) && (view !== "noalt" || noAlt.includes(a.id)) && (!q || a.name.toLowerCase().includes(q.toLowerCase())) && (!types.length || types.includes(a.type))), [assets, folder, view, q, types, noAlt, usage]); // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => {
     const by = (x: Asset) => sort.id === "size" ? bytesOf(x.size) : sort.id === "type" ? `${x.type} ${x.name}` : sort.id === "used" ? usedOn(x.id).length : sort.id === "status" ? (x.status === "published" ? 0 : 1) : sort.id === "a11y" ? (noAlt.includes(x.id) ? 0 : 1) : x.name.toLowerCase();
     return [...list].sort((p, q2) => { const l = by(p), r = by(q2); const c = typeof l === "number" && typeof r === "number" ? l - r : String(l).localeCompare(String(r)); return sort.desc ? -c : c; });
@@ -136,8 +138,9 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
      something to show; as a modal that fallback meant it opened on load and reopened on close. */
   const a = assets.find((x) => x.id === sel) ?? null;
   const used = a ? usedOn(a.id) : [];
-  const unusedCount = assets.filter((x) => !usedOn(x.id).length).length;
-  const title = view === "unused" ? "Not used on any page" : view === "noalt" ? "Missing accessibility info" : folder ? folder.split("/").join(" / ") : "All assets";
+  const unusedCount = assets.filter((x) => !x.archived && !usedOn(x.id).length).length;
+  const waitingCount = assets.filter((x) => !x.archived && x.approval?.state === "waiting").length; const archivedCount = assets.filter((x) => x.archived).length;
+  const title = view === "archived" ? "Archived" : view === "waiting" ? "Waiting for approval" : view === "unused" ? "Not used on any page" : view === "noalt" ? "Missing accessibility info" : folder ? folder.split("/").join(" / ") : "All assets";
   const go = (qs: string) => router.push(`${base}/assets${qs}`);
 
   async function run(label: string, fn: () => Promise<void>) { setBusy(label); setErr(null); try { await fn(); router.refresh(); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } }
@@ -184,7 +187,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
       <SideTree label="Folders" className="lg:row-span-2" action={canEdit ? <NewFolderButton onClick={() => setNewFolder(true)} /> : undefined}>
         <FolderList root={{ label: "All assets", count: assets.length, active: !folder && !view, onClick: () => go("") }} items={tree.map(toItem)} />
         <h3 className="mt-3 mb-1 px-4 text-xs font-medium text-ink-3">Smart views</h3>
-        <FolderList root={{ label: "Needs attention", count: unusedCount + noAlt.length }} items={[{ key: "unused", label: "Not used on any page", count: unusedCount, active: view === "unused", onClick: () => go("?view=unused"), icon: "page" }, { key: "noalt", label: "Missing accessibility info", count: noAlt.length, active: view === "noalt", onClick: () => go("?view=noalt"), icon: "page" }]} />
+        <FolderList root={{ label: "Needs attention", count: unusedCount + noAlt.length + waitingCount }} items={[{ key: "unused", label: "Not used on any page", count: unusedCount, active: view === "unused", onClick: () => go("?view=unused"), icon: "page" }, { key: "noalt", label: "Missing accessibility info", count: noAlt.length, active: view === "noalt", onClick: () => go("?view=noalt"), icon: "page" }, { key: "waiting", label: "Waiting for approval", count: waitingCount, active: view === "waiting", onClick: () => go("?view=waiting"), icon: "page" }, { key: "archived", label: "Archived", count: archivedCount, active: view === "archived", onClick: () => go("?view=archived"), icon: "page" }]} />
       </SideTree>
 
       {canEdit && <div className="flex min-w-0 shrink-0 items-center justify-end gap-2">
@@ -324,7 +327,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                   <dt>Type</dt><dd>{TYPE_LABEL[a.type] ?? "FILE"}</dd>
                   <dt>Size</dt><dd className="tabular-nums">{a.size}</dd>
                   {a.width && a.height ? <><dt>Dimensions</dt><dd className="tabular-nums">{a.width} × {a.height} px</dd></> : null}
-                  <dt>Folder</dt><dd>{a.folder}</dd>
+                  <dt>Folder</dt><dd>{details === "edit" && canEdit ? <span className="bdl-select inline-block w-[180px]"><select className="bdl-field" value={a.folder} disabled={!!busy} onChange={(e) => move(e.target.value)} aria-label="Move to folder">{folders.map((f) => <option key={f} value={f}>{f}</option>)}</select></span> : a.folder}</dd>
                   {a.uploadedBy && <><dt>Uploaded by</dt><dd>{who(a.uploadedBy)}</dd></>}
                   {a.uploaded && <><dt>Uploaded</dt><dd>{when(a.uploaded)}</dd></>}
                 </dl>
@@ -360,7 +363,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                 <dt>Size</dt><dd className="tabular-nums">{a.size}</dd>
                 {a.width && a.height ? <><dt>Dimensions</dt><dd className="tabular-nums">{a.width} × {a.height} px</dd></> : null}
                 <dt>Folder</dt><dd>{a.folder}</dd>
-                <dt>Status</dt><dd>{a.status === "published" ? <>Published{a.publishedAt ? ` ${when(a.publishedAt)}` : ""}{a.publishedBy ? ` by ${who(a.publishedBy)}` : ""}</> : "Not published"}</dd>
+                <dt>Status</dt><dd>{a.status === "published" ? <>Published{a.publishedAt ? ` ${when(a.publishedAt)}` : ""}{a.publishedBy ? ` by ${who(a.publishedBy)}` : ""}</> : a.archived ? "Archived" : a.approval?.state === "waiting" ? "Waiting for approval" : "Not published"}</dd>
                 {a.uploadedBy && <><dt>Uploaded by</dt><dd>{who(a.uploadedBy)}</dd></>}
                 {a.uploaded && <><dt>Uploaded</dt><dd>{when(a.uploaded)}</dd></>}
               </dl>
@@ -371,23 +374,34 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                 <UsedOnPages key={a.id} used={used} hrefOf={(p) => `${base}/page${p.replace(root, "")}`} />
               </div>
             </div>
-            <div className="flex flex-wrap justify-end gap-1.5 border-t border-line px-5 py-3">
-              <button className="btn btn-sm btn-secondary me-auto" onClick={copyId} title={a.id}>Copy id</button>
-              {details === "view"
-                ? <button className="btn btn-sm btn-primary" onClick={() => setDetails("edit")}>Edit</button>
-                : <>
-                    {canPublish && a.status !== "published" && <button className="btn btn-sm btn-primary" disabled={!!busy} onClick={() => { const x = a; run("publish", async () => { await ucpApi.publishAssets(marketId, [x.id]); say(`Published ${x.name}`); }); }}>{busy === "publish" ? "Publishing…" : "Publish"}</button>}
-                    {canEdit && <>
-                      <button className="btn btn-sm btn-secondary" disabled={!!busy} onClick={() => replRef.current?.click()}>{busy === "replace" ? "Replacing…" : "Replace"}</button>
-                      <span className="bdl-select w-[150px]"><select className="bdl-field" value={a.folder} disabled={!!busy} onChange={(e) => move(e.target.value)} aria-label="Move to folder">{folders.map((f) => <option key={f} value={f}>{f}</option>)}</select></span>
-                      <button className="btn btn-sm btn-secondary" disabled={!!busy || !!used.length} title={used.length ? "Remove it from pages first" : undefined} onClick={del}>{busy === "delete" ? "Deleting…" : "Delete"}</button>
-                    </>}
-                  </>}
+            {a.approval && !a.archived && <div className="border-t border-line px-5 py-3"><ApprovalBox asset={a} meId={user.id} isAdmin={user.role === "admin"} names={who} busy={!!busy}
+              onApprove={() => { const x = a; run("approve", async () => { await ucpApi.assetApproval(marketId, x.id, { action: "approve" }); say(`Approved ${x.name} · ${who(x.approval?.by)} is told`); }); }}
+              onReject={(reason) => { const x = a; run("approve", async () => { await ucpApi.assetApproval(marketId, x.id, { action: "reject", reason }); say(`Sent ${x.name} back`); }); }}
+              onWithdraw={() => { const x = a; run("approve", async () => { await ucpApi.assetApproval(marketId, x.id, { action: "withdraw" }); say("Request withdrawn"); }); }} /></div>}
+            <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line px-5 py-3">
+              {/* More ▾ holds the rest; one main action, by status */}
+              <span className="me-auto"><MoreMenu items={[
+                { label: "Copy id", onClick: () => void copyId() },
+                ...(canEdit && !a.archived ? [{ label: busy === "replace" ? "Replacing…" : "Replace file", onClick: () => replRef.current?.click() }, { label: "Edit details", onClick: () => setDetails("edit") }] : []),
+                ...(canEdit ? [{ label: a.archived ? "Restore" : "Delete…", sep: true, danger: !a.archived, disabled: a.status === "published", title: a.status === "published" ? "Unpublish it first" : undefined,
+                  onClick: () => { if (a.archived) { const x = a; run("archive", async () => { await ucpApi.archiveAsset(marketId, x.id, false); say(`Restored ${x.name}`); }); } else setFlow("delete"); } }] : []),
+              ]} /></span>
+              {a.archived ? null
+                : a.status === "published" ? (canPublish && <button className="btn btn-sm btn-secondary" disabled={!!busy} onClick={() => setFlow("unpublish")}>Unpublish…</button>)
+                : a.approval?.state === "approved" && (a.approval.by === user.id || canPublish) ? <button className="btn btn-sm btn-primary" disabled={!!busy} onClick={() => { const x = a; run("publish", async () => { await ucpApi.publishAssets(marketId, [x.id]); say(`Published ${x.name}`); }); }}>{busy === "publish" ? "Publishing…" : "Publish now"}</button>
+                : a.approval?.state === "waiting" ? <span className="text-xs text-ink-3">Waiting for {a.approval.approver.name}</span>
+                : canEdit && <PublishMenu canPublish={canPublish} busy={!!busy} onApproval={() => setFlow("approval")} onQuick={() => setFlow("quick")} />}
             </div>
           </SheetContent>
         </Sheet>
       )}
 
+      {a && flow === "approval" && <RequestApprovalDialog marketId={marketId} asset={a} onClose={() => setFlow(null)} onDone={(x) => { setFlow(null); say(`Asked ${x.approval?.approver.name} to approve ${x.name}`); router.refresh(); }} />}
+      {a && flow === "quick" && <AssetQuickPublishDialog marketId={marketId} asset={a} onClose={() => setFlow(null)} onDone={() => { setFlow(null); say(`Published ${a.name} · approval skipped`); router.refresh(); }} />}
+      {a && flow === "unpublish" && <AssetUnpublishDialog marketId={marketId} asset={a} used={used} onClose={() => setFlow(null)} onDone={() => { setFlow(null); say(`Unpublished ${a.name}`); router.refresh(); }} />}
+      {a && flow === "delete" && <AssetDeleteDialog asset={a} used={used.length} onClose={() => setFlow(null)}
+        onArchive={async () => { await ucpApi.archiveAsset(marketId, a.id, true); setFlow(null); setSel(null); say(`Archived ${a.name}`); router.refresh(); }}
+        onDelete={async () => { await repoApi.deleteNode(a.path, { text: `deleted ${a.name}`, target: "assets" }); setFlow(null); setSel(null); say(`Deleted ${a.name}`); router.refresh(); }} />}
       {newFolder && canEdit && <NewFolderDialog subtitle={folder && !view ? <>A subfolder of <b>{folder.split("/").join(" / ")}</b>. Files you upload into it stay together.</> : "Files you upload into it stay together in the library."} placeholder="e.g. Spring campaign"
         where={<span className="text-ink-3">{marketName} assets library{folder && !view ? ` / ${folder.split("/").join(" / ")}` : ""}</span>}
         preview={(name) => <>/content/dam/{marketId}/{folder && !view ? `${folder}/` : ""}{name || "…"}</>}
