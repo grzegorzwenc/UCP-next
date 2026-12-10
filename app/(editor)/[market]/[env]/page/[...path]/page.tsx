@@ -3,7 +3,7 @@ import { market, env } from "@/lib/markets";
 import { getPage } from "@/lib/server/pages";
 import { ensureMessaging } from "@/lib/server/messaging";
 import { ensureForms } from "@/lib/server/forms";
-import { listUsers, listModels, resolveBindings, me } from "@/lib/server/ucp";
+import { listUsers, listModels, resolveBindings, me, listTemplates } from "@/lib/server/ucp";
 import { bindingsOf } from "@/lib/ucp/tokens";
 import { Builder } from "@/components/builder/Builder";
 import { SessionProvider } from "@/components/shell/Session";
@@ -43,7 +43,8 @@ export default async function PageBuilderRoute({ params, searchParams }: PagePro
   // Linked content resolves on the server too, so the first paint already shows real values instead of {{tokens}}.
   // `me()` reads the session cookie and belongs here rather than in the layout: runtime data in a
   // layout blocks navigation and suppresses the `loading.tsx` fallback (see the layout's note).
-  const [user, users, models, entities] = await Promise.all([me(), listUsers(), listModels(), resolveBindings(bindingsOf(page.meta)).catch(() => ({})), opened]);
+  const [user, users, models, entities, templates] = await Promise.all([me(), listUsers(), listModels(), resolveBindings(bindingsOf(page.meta)).catch(() => ({})), listTemplates().catch(() => []), opened]);
+  const tpl = templates.find((t) => t.id === page.template); const policy = tpl?.policy ? { json: tpl.policy, name: tpl.name } : undefined;
   const names = Object.fromEntries(users.map((u) => [u.id, u.name]));
   /* a form is built for the page that hosts it: the canvas shows it on that page */
   const hostPath = typeof page.meta?.["ucp:hostPage"] === "string" ? String(page.meta["ucp:hostPage"]) : "";
@@ -51,7 +52,7 @@ export default async function PageBuilderRoute({ params, searchParams }: PagePro
   const contentModels = models.filter((m) => m.group !== "Block types").map((m) => ({ id: m.id, name: m.displayName || m.name, fields: m.fields.filter((f) => !f.hidden).map((f) => ({ k: f.k, l: f.l })) }));
   return (
     <SessionProvider user={user} marketRoot={mk.root}>
-      <Builder marketId={mid} envId={eid} marketName={mk.name} flag={mk.flag} domain={mk.domain} locale={mk.locales[0]} envName={ev.name} root={mk.root} page={page} startInPreview={startInPreview} names={names} models={contentModels} entities={entities} host={host} />
+      <Builder marketId={mid} envId={eid} marketName={mk.name} flag={mk.flag} domain={mk.domain} locale={mk.locales[0]} envName={ev.name} root={mk.root} page={page} startInPreview={startInPreview} names={names} models={contentModels} entities={entities} host={host} policy={policy} />
     </SessionProvider>
   );
 }

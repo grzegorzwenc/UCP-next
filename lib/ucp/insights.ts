@@ -1,3 +1,4 @@
+import { policyIssues, type SectionPolicy } from "@/lib/blocks/policies";
 import type { Block } from "@/lib/api/types";
 import { BLOCK_BY_TYPE, makeBlock, missingRequired, lines } from "@/lib/blocks/registry";
 import { TOKEN_RE, resolveTokens, type ResolvedEntities } from "@/lib/ucp/tokens";
@@ -12,6 +13,7 @@ export type Insight = { id: string; level: InsightLevel; title: string; detail: 
 export type InsightGroup = { id: InsightGroupId; title: string; score: number; items: Insight[] };
 export type PageInsights = { score: number; groups: InsightGroup[] };
 export type PageMeta = { title: string; description?: string; template?: string; status: string; locale?: string;
+  /** the template's section policy and its name: breaking it is a must-fix */ policy?: SectionPolicy; templateName?: string;
   /** Asset accessibility from the library (alt text / decorative), so an image described there counts as described. */
   assets?: Record<string, { alt?: string; decorative?: boolean }>;
   /** Content entities linked to the page; when given, {{alias.field}} tokens that do not resolve are reported. */
@@ -63,6 +65,7 @@ export function pageInsights(blocks: Block[], page: PageMeta): PageInsights {
   if (!visible.length) push("content", { id: "empty", level: "crit", title: "The page is empty", detail: "Add a masthead and at least one content block.", fix: { label: "Add a masthead", apply: (bl) => [makeBlock("mast", { heading: page.title || "Your heading here" }), ...bl] } });
   else push("content", { id: "has-blocks", level: "ok", title: `${visible.length} block${visible.length === 1 ? "" : "s"} on the page`, detail: "The page has content." });
 
+  for (const x of policyIssues(page.policy, visible, page.templateName)) push("content", { id: x.id, level: "crit", title: x.title, detail: x.detail, blockId: x.blockId });
   for (const b of visible) for (const f of missingRequired(b)) push("content", { id: `req-${b.id}-${f.k}`, level: "crit", title: `${name(b)}: “${f.l}” is empty`, detail: "Required before the page can go for review.", blockId: b.id, field: f.k });
 
   if (page.entities) for (const b of visible) for (const k of TEXT_KEYS) { const v = str(b.props[k]); if (!v.includes("{{")) continue;

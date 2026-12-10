@@ -141,7 +141,7 @@ export async function modelUsage(marketId: string, all?: PageSummary[]): Promise
 }
 
 /* ---------------- templates (/conf/hsbc/settings/wcm/templates/<id>) ---------------- */
-const toTemplate = (n: RepoNode): Template => ({ id: n.name, path: n.path, name: str(n.properties["jcr:title"], n.name), desc: str(n.properties["jcr:description"]), blocks: str(n.properties["ucp:blocks"]).split(",").filter(Boolean), folder: str(n.properties["ucp:folder"], "Global (all markets)"), markets: json<string[]>(n.properties["ucp:markets"], []) });
+const toTemplate = (n: RepoNode): Template => ({ id: n.name, path: n.path, name: str(n.properties["jcr:title"], n.name), desc: str(n.properties["jcr:description"]), blocks: str(n.properties["ucp:blocks"]).split(",").filter(Boolean), folder: str(n.properties["ucp:folder"], "Global (all markets)"), markets: json<string[]>(n.properties["ucp:markets"], []), policy: str(n.properties["ucp:policy"]) || undefined });
 /** All templates, or (with a market) only the ones that market may use. */
 export async function listTemplates(marketId?: string): Promise<Template[]> { const t = (await kids(PATHS.templates, 1)).filter((x) => x.name !== "folder").map(toTemplate); return marketId ? t.filter((x) => !x.markets.length || x.markets.includes(marketId)) : t; }
 /** Forms the page builder can embed: the Forms service registry plus forms published from the UCP Forms screen (a published UCP form wins on the same id). */
