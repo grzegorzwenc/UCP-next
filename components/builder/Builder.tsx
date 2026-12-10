@@ -24,6 +24,7 @@ import { ContentPicker, ContentIcon, type ContentChoice } from "./ContentPicker"
 import { EntitiesPanel, uniqueAlias, type ContentModelInfo } from "./LinkedContent";
 import { PublishDialog } from "@/components/pages/PublishDialog";
 import { UnpublishDialog, EyeOffIcon } from "@/components/pages/UnpublishDialog";
+import { QuickPublishDialog, BoltIcon } from "@/components/pages/QuickPublishDialog";
 import { Badge } from "@/components/shadcn/badge";
 import { ModalShell } from "@/components/models/ModalShell";
 import { SendForReviewModal, SendForReviewPanel, AssigneeChip, type ReviewBody } from "./SendForReview";
@@ -214,6 +215,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
   const [remind, setRemind] = useState(0); const [reminding, setReminding] = useState(false); // in review: "remind the reviewer you're waiting?"
   const [remindedAt, setRemindedAt] = useState(() => { const v = page.meta?.["ucp:remindedAt"]; return typeof v === "string" ? v : ""; });
   const [backToReview, setBackToReview] = useState(false); // confirm: the review is done, send it back anyway?
+  const [quickPub, setQuickPub] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false); const unpublishAt = typeof page.meta?.["ucp:unpublishAt"] === "string" ? String(page.meta["ucp:unpublishAt"]) : undefined;
   const [publishing, setPublishing] = useState(false); const [publishAt, setPublishAt] = useState<string | undefined>(() => (typeof page.meta?.["ucp:publishAt"] === "string" ? String(page.meta["ucp:publishAt"]) : undefined));
 
@@ -1094,6 +1096,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
                           <DropdownMenuItem onClick={() => setFocusMode(true)}><Eye className="size-4" strokeWidth={1.6} aria-hidden />Preview<DropdownMenuShortcut>⌘⇧F</DropdownMenuShortcut></DropdownMenuItem>
                           <DropdownMenuItem disabled={!dirty || saving === "Saving…"} onClick={() => { void save().then(() => say("Saved"), () => {}); }}><Ico d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" />Save draft<DropdownMenuShortcut>⌘S</DropdownMenuShortcut></DropdownMenuItem>
                           <DropdownMenuItem disabled={status !== "draft" && status !== "failed"} onClick={openSend}><Send className="size-4" strokeWidth={1.6} aria-hidden />Send for review</DropdownMenuItem>
+                          {mayStatus("published") && <DropdownMenuItem disabled={status !== "draft" && status !== "failed"} onClick={() => { if (crit.count) { say(`Fix ${crit.count} must-fix problem${crit.count === 1 ? "" : "s"} first · see Page insights`); setRightTab("insights"); setRight(true); return; } if (dirty) save().catch(() => {}); setQuickPub(true); }}><BoltIcon className="size-4" /><span>Quick publish…<span className="block text-xs text-ink-3">Skips the review · publishers only</span></span></DropdownMenuItem>}
                           <DropdownMenuSeparator />
                           <DropdownMenuItem onClick={() => { select(null); setRightTab("page"); setRight(true); setZen(false); }}><Settings className="size-4" strokeWidth={1.6} aria-hidden />Page settings</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => { setRightTab("history"); setRight(true); setZen(false); }}><History className="size-4" strokeWidth={1.6} aria-hidden />Version history</DropdownMenuItem>
@@ -1330,6 +1333,8 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
             because the only ShareReviewDialog here was the business-review one. */}
         {share && shareIn === "bar" && (status === "draft" || status === "failed") && <ShareReviewDialog key="draft" marketId={marketId} path={page.path} title={title} stage="draft" onClose={() => setShare(false)} />}
         {share && !sharePanel && status === "bizreview" && <ShareReviewDialog key={status} marketId={marketId} path={page.path} title={title} stage="bizreview" onSendBack={() => void reauthor()} onClose={() => setShare(false)} onAccess={(a) => { if (a.group) setBizGroups((g) => (g.includes(a.group!) ? g : [...g, a.group!])); if (a.person) setBizTaken(a.person); }} />}
+        {quickPub && <QuickPublishDialog marketId={marketId} path={page.path} title={title} onClose={() => setQuickPub(false)}
+          onDone={() => { setQuickPub(false); setStatus("published"); say("Published · the review was skipped and that is in the Audit log"); router.refresh(); }} />}
         {unpublishing && <UnpublishDialog marketId={marketId} envName={envName} pages={[{ path: page.path, title, status, unpublishAt }]} mayPublish={() => mayStatus("published")} onClose={() => setUnpublishing(false)}
           onDone={(r, m) => { setUnpublishing(false); const ok = r.some((x) => x.ok); if (ok && m === "now") setStatus("draft"); say(!ok ? r[0]?.reason ?? "Nothing was unpublished" : m === "date" ? "Scheduled to go offline · it stays live until then" : m === "cancel" ? "Scheduled unpublish cancelled" : "Unpublished · the draft is kept, publish it again through the workflow"); router.refresh(); }} />}
         {publishing && <PublishDialog marketId={marketId} envName={envName} pages={[{ path: page.path, title, status, publishAt }]} mayPublish={() => mayStatus("published")} onClose={() => setPublishing(false)}

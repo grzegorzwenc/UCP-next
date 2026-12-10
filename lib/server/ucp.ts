@@ -644,6 +644,23 @@ export async function publishDue(marketId: string): Promise<number> {
   return n;
 }
 
+/* ---------------- quick publish: a publisher skips the review for a small fix ----------------
+   Goes live now from Draft. "What changed" is required; the Audit log marks it "workflow skipped"
+   and names the people who were told. Must-fix problems are checked in the editor before this runs. */
+export async function quickPublish(marketId: string, path: string, opts: { note?: string; notify?: string[] }, u: User): Promise<PublishResult> {
+  const mk = marketOf(marketId); const pg = await repo().getPage(path); if (!pg) throw new RepoError(404, "Page not found", path);
+  if (!can(u, "publish", path, mk.root)) throw new RepoError(403, "Quick publish is for publishers", path);
+  const note = (opts.note ?? "").trim(); if (!note) throw new RepoError(400, "Say what changed");
+  if (!["draft", "failed", "approved"].includes(pg.status)) throw new RepoError(409, pg.status === "published" ? "Already live" : "The page is in review: finish or withdraw the review first", path);
+  const prev = pg.status; await repo().updateContent(path, { status: "approved" });
+  const [r] = await publishPages(marketId, [path], {}, u);
+  if (!r?.ok) { await repo().updateContent(path, { status: prev }); throw new RepoError(409, r?.reason ?? "Could not publish", path); }
+  const names = await Promise.all((opts.notify ?? []).map((id) => userName(id)));
+  await repo().setProps(`${path}/jcr:content`, { "ucp:quickPublish": JSON.stringify({ note, by: u.id, at: new Date().toISOString(), notify: opts.notify ?? [] }) });
+  await logEvent(marketId, { type: "publishing", who: u.id, text: `quick published ${pg.title} · workflow skipped · ${note}${names.length ? ` · told ${names.join(", ")}` : ""}`, target: path });
+  return r;
+}
+
 /* ---------------- unpublishing: take a live page offline now or at a date ----------------
    The draft is kept (status goes back to Draft, the live copy is dropped), so the page can be
    published again through the normal workflow. A reason is required and goes to the Audit log. */
