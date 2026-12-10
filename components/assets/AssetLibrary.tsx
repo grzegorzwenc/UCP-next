@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Asset, AssetA11y } from "@/lib/ucp/types";
 import { a11yGaps } from "@/lib/ucp/schema";
+import { ukDateTime } from "@/lib/dates";
 import { A11yPanel } from "./A11yPanel";
 import { PublishMenu, UnpublishMenu, MoreMenu, RequestApprovalDialog, AssetQuickPublishDialog, AssetUnpublishDialog, AssetDeleteDialog, ApprovalBox } from "./AssetWorkflow";
 import { repoApi, ucpApi, ApiError } from "@/lib/api";
@@ -40,7 +41,7 @@ type Props = { marketId: string; envId: string; marketName: string; root: string
 const TYPE_LABEL: Record<string, string> = { image: "IMAGE", pdf: "PDF", svg: "SVG", file: "FILE" };
 const PAGE = 60;
 const who = (id?: string) => (!id ? "" : id === "system" ? "System" : id.split(".").map((s) => (s[0]?.toUpperCase() ?? "") + s.slice(1)).join(" "));
-const when = (iso?: string) => { if (!iso) return ""; const d = new Date(iso); if (isNaN(d.getTime())) return iso; const diff = Math.round((Date.now() - d.getTime()) / 60000); return diff < 2 ? "just now" : diff < 60 ? `${diff} min ago` : diff < 1440 ? `${Math.round(diff / 60)} h ago` : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
+const when = (iso?: string) => { if (!iso) return ""; const d = new Date(iso); if (isNaN(d.getTime())) return iso; const diff = Math.round((Date.now() - d.getTime()) / 60000); if (diff < -1) return ukDateTime(iso); /* a date ahead of the clock (demo data) is shown as it is */ return diff < 2 ? "just now" : diff < 60 ? `${diff} min ago` : diff < 1440 ? `${Math.round(diff / 60)} h ago` : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
 
 /* grid/list preference, kept in localStorage and read after hydration (server always renders the grid) */
 const VIEW_KEY = "ucp-assets-view"; const viewSubs = new Set<() => void>();
@@ -130,7 +131,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
   const usedOn = useCallback((id: string) => usage[id] ?? [], [usage]);
   const list = useMemo(() => assets.filter((a) => (view === "archived" ? !!a.archived : !a.archived) && (view !== "waiting" || a.approval?.state === "waiting") && (!folder || inFolder(a.folder, folder)) && (view !== "unused" || !usedOn(a.id).length) && (view !== "noalt" || noAlt.includes(a.id)) && (!q || a.name.toLowerCase().includes(q.toLowerCase())) && (!types.length || types.includes(a.type))), [assets, folder, view, q, types, noAlt, usage]); // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => {
-    const by = (x: Asset) => sort.id === "size" ? bytesOf(x.size) : sort.id === "type" ? `${x.type} ${x.name}` : sort.id === "used" ? usedOn(x.id).length : sort.id === "status" ? (x.status === "published" ? 0 : 1) : sort.id === "a11y" ? (noAlt.includes(x.id) ? 0 : 1) : x.name.toLowerCase();
+    const by = (x: Asset) => sort.id === "publishedAt" ? (x.status === "published" ? x.publishedAt ?? "" : "") : sort.id === "size" ? bytesOf(x.size) : sort.id === "type" ? `${x.type} ${x.name}` : sort.id === "used" ? usedOn(x.id).length : sort.id === "status" ? (x.status === "published" ? 0 : 1) : sort.id === "a11y" ? (noAlt.includes(x.id) ? 0 : 1) : x.name.toLowerCase();
     return [...list].sort((p, q2) => { const l = by(p), r = by(q2); const c = typeof l === "number" && typeof r === "number" ? l - r : String(l).localeCompare(String(r)); return sort.desc ? -c : c; });
   }, [list, sort, usedOn, noAlt]);
   const shown = sorted.slice(0, limit);
@@ -218,13 +219,14 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
 
         <div className="min-w-0">
           {mode === "list"
-            ? <div className="min-w-0"><table className="w-full table-fixed text-sm [&_tr>.col-size]:hidden xl:[&_tr>.col-size]:table-cell [&_tr>.col-type]:hidden xl:[&_tr>.col-type]:table-cell [&_tr>.col-used]:hidden 2xl:[&_tr>.col-used]:table-cell ">
+            ? <div className="min-w-0"><table className="w-full table-fixed text-sm [&_tr>.col-size]:hidden 2xl:[&_tr>.col-size]:table-cell [&_tr>.col-type]:hidden 2xl:[&_tr>.col-type]:table-cell [&_tr>.col-used]:hidden 2xl:[&_tr>.col-used]:table-cell ">
               <thead className="sticky top-0 z-10 bg-surface-2"><tr className="text-left text-xs text-ink-3">
                 <th className="h-11 border-b border-line-2 px-4"><SortHeader id="name" label="Name" sort={sort} onSort={setSort} /></th>
                 <th className="h-11 w-24 border-b border-line-2 px-4 col-type"><SortHeader id="type" label="Type" sort={sort} onSort={setSort} /></th>
                 <th className="h-11 w-24 border-b border-line-2 px-4 col-size"><SortHeader id="size" label="Size" sort={sort} onSort={setSort} /></th>
                 <th className="h-11 w-32 border-b border-line-2 px-4"><SortHeader id="status" label="Status" sort={sort} onSort={setSort} /></th>
                 <th className="h-11 w-32 border-b border-line-2 px-4 col-used"><SortHeader id="used" label="Used on" sort={sort} onSort={setSort} /></th>
+                <th className="h-11 w-48 border-b border-line-2 px-4 whitespace-nowrap"><SortHeader id="publishedAt" label="Published" sort={sort} onSort={setSort} /></th>
                 <th className="h-11 w-40 border-b border-line-2 px-4"><SortHeader id="a11y" label="Accessibility" sort={sort} onSort={setSort} /></th></tr></thead>
               <tbody>{list.length ? shown.map((x) => { const on = x.id === a?.id; const n = usedOn(x.id).length; const gaps = noAlt.includes(x.id) ? a11yGaps(x, locales[0]) : [];
                 const a11y = gaps.length
@@ -233,14 +235,15 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                 return <tr key={x.id} onClick={() => setSel(x.id)} aria-selected={on} className={`cursor-pointer border-b border-line last:border-0 ${on ? "bg-brand-soft shadow-[inset_3px_0_0_var(--brand)]" : "hover:bg-surface-2"}`}>
                   <td className="px-4 py-2.5 max-w-0 w-full"><div className="flex items-center gap-3 min-w-0"><Thumb a={x} badge={false} className="w-12 h-9 shrink-0" />
                     <div className="min-w-0"><b className="block truncate font-medium" title={x.name}>{x.name}</b>
-                      <div className="flex items-center gap-1.5 text-xs text-ink-3 truncate"><span className="xl:hidden inline-flex items-center gap-1.5"><FileTypeBadge name={x.name} /><span className="tabular-nums">{x.size}</span></span>{x.folder !== folder && <span className="truncate">{x.folder}</span>}<span className="2xl:hidden"> · {n ? `${n} page${n === 1 ? "" : "s"}` : "not used"}</span></div></div></div></td>
+                      <div className="flex items-center gap-1.5 text-xs text-ink-3 truncate"><span className="2xl:hidden inline-flex items-center gap-1.5"><FileTypeBadge name={x.name} /><span className="tabular-nums">{x.size}</span></span>{x.folder !== folder && <span className="truncate">{x.folder}</span>}<span className="2xl:hidden"> · {n ? `${n} page${n === 1 ? "" : "s"}` : "not used"}</span></div></div></div></td>
                   <td className="px-4 py-2.5 whitespace-nowrap col-type"><FileTypeBadge name={x.name} /></td>
                   <td className="px-4 py-2.5 whitespace-nowrap tabular-nums text-ink-2 col-size">{x.size}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap"><Pill status={x.status} /></td>
                   <td className="px-4 py-2.5 whitespace-nowrap col-used">{n ? <span className="text-ink-2">{n} page{n === 1 ? "" : "s"}</span> : <span className="text-ink-4">Not used</span>}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap">{x.status === "published" && x.publishedAt ? <><span className="block text-ink-2">{ukDateTime(x.publishedAt)}</span>{x.publishedBy && <span className="block truncate text-xs text-ink-3">by {who(x.publishedBy)}</span>}</> : <span className="text-ink-4">—</span>}</td>
                   <td className="px-4 py-2.5">{a11y}</td>
                 </tr>; })
-                : <tr><td colSpan={6} className="p-10 text-center text-ink-3">No files here yet.{canEdit && " Upload some or drag them in."}</td></tr>}</tbody></table>
+                : <tr><td colSpan={7} className="p-10 text-center text-ink-3">No files here yet.{canEdit && " Upload some or drag them in."}</td></tr>}</tbody></table>
             {list.length > shown.length && <div className="flex items-center justify-center gap-3 py-4 text-xs text-ink-3">Showing {shown.length} of {list.length}<button className="btn btn-sm btn-secondary" onClick={() => setLimit(limit + PAGE)}>Show more</button></div>}</div>
             : <div className={`grid gap-3 ${compact ? "[grid-template-columns:repeat(auto-fill,minmax(9rem,1fr))]" : "[grid-template-columns:repeat(auto-fill,minmax(13.5rem,1fr))]"}`}>{list.length ? shown.map((x) => { const gaps = a11yGaps(x, locales[0]); const uses = usedOn(x.id).length; const selectable = canEdit && !uses; return (
               <div
@@ -278,6 +281,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                   <p className="truncate text-xs text-ink-3" title={`${x.name} · ${x.size} · ${x.folder}`}>
                     <span className="tabular-nums">{x.size}</span>{!compact && x.folder !== folder ? ` · ${x.folder}` : ""}
                   </p>
+                  {!compact && <p className="truncate text-xs text-ink-3" title={x.status === "published" && x.publishedAt ? `Published ${ukDateTime(x.publishedAt)}${x.publishedBy ? ` by ${who(x.publishedBy)}` : ""}` : "Not published"}>{x.status === "published" && x.publishedAt ? <>Published {ukDateTime(x.publishedAt)}{x.publishedBy ? ` · ${who(x.publishedBy)}` : ""}</> : "Not published"}</p>}
                 </div>
               </div>
             ); })
@@ -330,6 +334,8 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                   <dt>Folder</dt><dd>{details === "edit" && canEdit ? <span className="bdl-select inline-block w-[180px]"><select className="bdl-field" value={a.folder} disabled={!!busy} onChange={(e) => move(e.target.value)} aria-label="Move to folder">{folders.map((f) => <option key={f} value={f}>{f}</option>)}</select></span> : a.folder}</dd>
                   {a.uploadedBy && <><dt>Uploaded by</dt><dd>{who(a.uploadedBy)}</dd></>}
                   {a.uploaded && <><dt>Uploaded</dt><dd>{when(a.uploaded)}</dd></>}
+                  {a.status === "published" && a.publishedBy && <><dt>Published by</dt><dd>{who(a.publishedBy)}</dd></>}
+                  {a.status === "published" && a.publishedAt && <><dt>Published on</dt><dd>{ukDateTime(a.publishedAt)}</dd></>}
                 </dl>
                 {!!used.length && <p className="flex items-start gap-2 border-t border-line bg-surface-2/40 px-5 py-3 text-xs text-ink-3">
                   <Lock className="mt-0.5 size-3.5 flex-none" aria-hidden />Used on {used.length} page{used.length === 1 ? "" : "s"}, so it cannot be deleted.</p>}
