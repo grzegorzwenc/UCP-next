@@ -470,7 +470,7 @@ export async function snapshotVersion(path: string, note: string, who: string): 
 /** What customers see: a copy of the page taken when it goes live, so later edits can be compared with it. */
 export async function keepLive(path: string): Promise<void> {
   const p = await repo().getPage(path); if (!p) return;
-  await repo().setProps(`${path}/jcr:content`, { "ucp:liveComponents": JSON.stringify(p.components ?? []), "ucp:liveTitle": p.title, "ucp:liveAt": new Date().toISOString() });
+  await repo().setProps(`${path}/jcr:content`, { "ucp:liveComponents": JSON.stringify(p.components ?? []), "ucp:liveTitle": p.title, "ucp:liveAt": new Date().toISOString(), "ucp:changedSincePublish": null });
 }
 export type CompareSide = { label: string; title: string; components: unknown[]; time?: string; who?: string };
 /** Authoring (the current draft or a saved version) next to the live page. No live page (never published) → live is null. */
@@ -687,7 +687,7 @@ export async function publishPages(marketId: string, paths: string[], opts: { at
       out.push({ ...r, ok: true, status: "scheduled" });
     } else {
       await snapshotVersion(path, "before: published", u.id);
-      await repo().updateContent(path, { status: "published" }); await repo().setProps(`${path}/jcr:content`, { "ucp:publishAt": null, "ucp:publishedAt": stamp, "ucp:publishedBy": u.id, "ucp:sentBy": u.id, "ucp:sentAt": stamp, "ucp:due": null }); await keepLive(path);
+      await repo().updateContent(path, { status: "published" }); await repo().setProps(`${path}/jcr:content`, { "ucp:publishAt": null, "ucp:changedSincePublish": null, "ucp:publishedAt": stamp, "ucp:publishedBy": u.id, "ucp:sentBy": u.id, "ucp:sentAt": stamp, "ucp:due": null }); await keepLive(path);
       await logEvent(marketId, { type: "publishing", who: u.id, text: `published ${pg.title}`, target: path });
       out.push({ ...r, ok: true, status: "published" });
     }
@@ -700,7 +700,7 @@ export async function publishDue(marketId: string): Promise<number> {
   for (const p of await allPages(mk.root).catch(() => [])) {
     const at = typeof p.meta?.["ucp:publishAt"] === "string" ? Date.parse(String(p.meta["ucp:publishAt"])) : NaN;
     if (p.status !== "scheduled" || isNaN(at) || at > now) continue;
-    await repo().updateContent(p.path, { status: "published" }); await repo().setProps(`${p.path}/jcr:content`, { "ucp:publishAt": null, "ucp:publishedAt": new Date().toISOString(), "ucp:publishedBy": "system" }); await keepLive(p.path);
+    await repo().updateContent(p.path, { status: "published" }); await repo().setProps(`${p.path}/jcr:content`, { "ucp:publishAt": null, "ucp:changedSincePublish": null, "ucp:publishedAt": new Date().toISOString(), "ucp:publishedBy": "system" }); await keepLive(p.path);
     await logEvent(marketId, { type: "publishing", who: "system", text: `published ${p.title} (scheduled)`, target: p.path }); n++;
   }
   return n;
@@ -838,7 +838,7 @@ export async function unpublishApprovalTasks(marketId: string, u: User): Promise
 async function takeOffline(marketId: string, path: string, title: string, why: string, who: string) {
   await snapshotVersion(path, "before: unpublished", who);
   await repo().updateContent(path, { status: "draft" });
-  await repo().setProps(`${path}/jcr:content`, { "ucp:unpublishAt": null, "ucp:unpublishReason": null, "ucp:unpublishBy": null, "ucp:liveComponents": null, "ucp:liveTitle": null, "ucp:liveAt": null, "ucp:unpublishedAt": new Date().toISOString(), "ucp:unpublishedBy": who, "ucp:unpublishedReason": why });
+  await repo().setProps(`${path}/jcr:content`, { "ucp:unpublishAt": null, "ucp:unpublishReason": null, "ucp:unpublishBy": null, "ucp:liveComponents": null, "ucp:liveTitle": null, "ucp:liveAt": null, "ucp:changedSincePublish": null, "ucp:unpublishedAt": new Date().toISOString(), "ucp:unpublishedBy": who, "ucp:unpublishedReason": why });
   await logEvent(marketId, { type: "publishing", who, text: `unpublished ${title} · ${why}`, target: path });
 }
 /** Scheduled unpublishes whose time has come go offline. Runs with publishDue when CMS screens load. */

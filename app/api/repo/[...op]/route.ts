@@ -43,6 +43,13 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ op: string[] }>
     const u = await me(); if (lk.by === u.id || u.role === "admin" || u.perms.root?.manage) return;
     throw new RepoError(423, `Locked by ${lk.name ?? "someone"}`, "Ask them or a site admin to unlock it in Pages");
   };
+  /* A page live from before publishing was recorded: on its first change, keep when it went live and who did it,
+     so Published on stays put; and mark that it has changes customers don't see yet (cleared on publish). */
+  const keepPublishedStamp = async (p: string) => {
+    const b = await r.getPage(p).catch(() => null); const m = b?.meta ?? {}; if (!b || (b.status !== "published" && !m["ucp:liveComponents"])) return;
+    const stamp = m["ucp:publishedAt"] || m["ucp:liveAt"] || !b.lastModified ? {} : { "ucp:publishedAt": b.lastModified, ...(b.lastModifiedBy ? { "ucp:publishedBy": b.lastModifiedBy } : {}) };
+    await r.setProps(`${p}/jcr:content`, { ...stamp, "ucp:changedSincePublish": true });
+  };
   try {
     if (o === "me") return ok(await r.identity());
     if (o === "node" && req.method === "GET") { const n = await r.getNode(path, Number(q.get("depth") ?? 1)); return n ? ok(n) : problem(new RepoError(404, "Not found", path)); }
@@ -77,6 +84,9 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ op: string[] }>
       // four eyes: the business sign-off comes from someone other than the author's reviewer
       if (patch.status === "approved" && before?.status === "bizreview" && before.meta?.["ucp:authorReviewedBy"] === who.id && !admin) throw new RepoError(403, "Someone else must do the business review", "You approved the author's review of this page");
       if (patch.status && before && patch.status !== before.status) await snapshotVersion(path, `before: ${STATUS_TEXT[patch.status as PageStatus].replace("{t}", "").trim()}`, who.id);
+      if (Object.keys(patch).some((k) => k !== "status")) await keepPublishedStamp(path);
+      /* reopening a live page for editing: customers keep the version they have until the next publish */
+      if (before?.status === "published" && patch.status && patch.status !== "published") { await keepPublishedStamp(path); if (!before.meta?.["ucp:liveComponents"]) await r.setProps(`${path}/jcr:content`, { "ucp:liveComponents": JSON.stringify(before.components ?? []), "ucp:liveTitle": before.title }); }
       const p = await r.updateContent(path, patch);
       /* a site admin approving for the assigned reviewer: recorded as "on behalf of" */
       const onBehalf = !admin ? "" : patch.status === "reviewed" && (before?.status === "review" || before?.status === "inreview") && assigned && assigned !== who.id ? assigned : patch.status === "approved" && before?.status === "bizreview" && typeof bizBy === "string" && bizBy && bizBy !== who.id ? bizBy : "";
@@ -88,6 +98,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ op: string[] }>
         if (patch.status === "bizreview") { const d = new Date(); d.setDate(d.getDate() + 3); meta["ucp:due"] = d.toISOString(); meta["ucp:remindedAt"] = null; }
         if (reauthor) Object.assign(meta, { "ucp:draftPhase": "build", "ucp:reauthorBy": meId, "ucp:reauthorAt": new Date().toISOString(), "ucp:assignee": null, "ucp:authorReviewedBy": null, "ucp:taskAssignee": null, "ucp:taskKind": null, "ucp:reviewGroups": null, "ucp:remindedAt": null, "ucp:due": null }); // back to Build the page: the whole review starts again
         if (patch.status === "draft" && before?.status && before.status !== "draft" && before.status !== "failed") meta["ucp:draftPhase"] = "build"; // reopened after review or publishing: the draft was already shared
+        if (patch.status === "published") Object.assign(meta, { "ucp:publishedAt": new Date().toISOString(), "ucp:publishedBy": meId, "ucp:changedSincePublish": null });
         if (patch.status === "approved") meta["ucp:approvedBy"] = meId; // the author (ucp:requestedBy) keeps getting the "ready to publish" task
         await r.setProps(`${path}/jcr:content`, meta).catch(() => {});
         await audit(patch.status === "published" || patch.status === "approved" || patch.status === "scheduled" ? "publishing" : "content", STATUS_TEXT[patch.status as PageStatus].replace("{t}", p.title) + (onBehalf ? ` (on behalf of ${await userName(onBehalf)})` : ""), path, patch.status === "failed" ? "crit" : "");
@@ -97,7 +108,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ op: string[] }>
     if (o === "page" && req.method === "DELETE") { await guard("edit", path); await lockGuard(path); const before = await r.getPage(path); await r.deletePage(path, q.get("recursive") === "true"); await audit("content", `deleted ${before?.title ?? path}`, path); return new NextResponse(null, { status: 204, headers: { "X-Request-Id": rid } }); }
     if (o === "children") return ok(await r.listChildren(path, { offset: Number(q.get("offset") ?? 0), limit: Number(q.get("limit") ?? 50) }));
     if (o === "pages" && req.method === "POST") { const b = await req.json(); await guard("edit", `${b.parentPath}/${b.name}`); const p = await r.createPage(b); if (b.locale || b.sourcePath) await r.setProps(`${p.path}/jcr:content`, { "jcr:language": b.locale, "ucp:sourcePath": b.sourcePath }).catch(() => {}); if (b.components) await r.saveComponents(p.path, b.components); { const u = await me(); await r.setProps(`${p.path}/jcr:content`, { "ucp:authors": JSON.stringify([{ id: u.id, name: u.name, at: new Date().toISOString() }]) }).catch(() => {}); } /* the creator is the first author */ await audit("content", `created ${p.title} in ${b.parentPath.split("/").pop()}`, p.path); return ok(await r.getPage(p.path), 201); }
-    if (o === "components" && req.method === "PUT") { const comps = await req.json(); const who = await guard("edit", path); await lockGuard(path); await snapshotVersion(path, "before edit", who.id); const p = await r.saveComponents(path, comps); await audit("content", `edited ${comps.length} block${comps.length === 1 ? "" : "s"} on ${p.title}`, path); return ok(p); }
+    if (o === "components" && req.method === "PUT") { const comps = await req.json(); const who = await guard("edit", path); await lockGuard(path); await keepPublishedStamp(path); await snapshotVersion(path, "before edit", who.id); const p = await r.saveComponents(path, comps); await audit("content", `edited ${comps.length} block${comps.length === 1 ? "" : "s"} on ${p.title}`, path); return ok(p); }
     if (o === "move" && req.method === "POST") { const { destinationPath } = await req.json(); await guard("edit", path); await lockGuard(path); await guard("edit", destinationPath); const p = await r.movePage(path, destinationPath); await audit("content", `moved ${p.title} to ${destinationPath.replace(/\/[^/]+$/, "")}`, destinationPath); return ok(p); }
     return problem(new RepoError(404, "Unknown operation", o));
   } catch (e) { return problem(e); }

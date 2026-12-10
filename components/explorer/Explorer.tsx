@@ -14,7 +14,7 @@ import type { PageSummary } from "@/lib/api/types";
 import { repoApi, ucpApi } from "@/lib/api";
 import { errorText as errText } from "@/lib/api/errors";
 import { ukDateTime } from "@/lib/dates";
-import { pagePublished } from "@/lib/ucp/published";
+import { hasUnpublishedChanges, pagePublished } from "@/lib/ucp/published";
 import { WhenBy } from "@/components/ui/WhenBy";
 import { Archive, ChevronRight, Copy, EllipsisVertical, ExternalLink, FolderInput, Link as LinkIcon, Pencil, Plus, Search, Trash2, Type, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
@@ -631,7 +631,7 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
                   <td className={cell}><Pill status={n.status} /></td>
                   <td className={`${cell} hidden truncate text-ink-3 @5xl:table-cell`}>{tplName(n.template) || "—"}</td>
                   <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={pub?.at} by={pub?.by ? names[pub.by] ?? pub.by : undefined} byId={pub?.by} /></td>
-                  <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={n.lastModified} by={who || undefined} byId={n.lastModifiedBy} /></td>
+                  <td className={`${cell} hidden @2xl:table-cell`}><WhenBy at={n.lastModified} by={who || undefined} byId={n.lastModifiedBy} pending={!isFolder(n) && hasUnpublishedChanges(n)} /></td>
                   <td className={`${cell} text-right whitespace-nowrap`}><RowMenu page={n} canEdit={editable} canPublish={can("publish", n.path)} onAction={onAction} /></td>
                 </tr>; })}</tbody>
               </table>

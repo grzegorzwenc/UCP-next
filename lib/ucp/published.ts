@@ -11,3 +11,11 @@ export function pagePublished(p: Pick<PageSummary, "status" | "meta" | "lastModi
   if (!live) return null;
   return { at: s("ucp:publishedAt") ?? s("ucp:liveAt") ?? (p.status === "published" ? p.lastModified : undefined), by: s("ucp:publishedBy") ?? (p.status === "published" && !s("ucp:liveAt") ? p.lastModifiedBy : undefined) };
 }
+
+/** Saved changes customers don't see yet: there is a live version, and the page was changed after it went live. */
+export function hasUnpublishedChanges(p: Pick<PageSummary, "status" | "meta" | "lastModified" | "lastModifiedBy">): boolean {
+  const pub = pagePublished(p); if (!pub?.at) return false;
+  if (p.status !== "published") return true;
+  const m = p.meta ?? {}; if (m["ucp:changedSincePublish"] === true || m["ucp:changedSincePublish"] === "true") return true;
+  return !!p.lastModified && Date.parse(p.lastModified) - Date.parse(pub.at) > 60_000;
+}
