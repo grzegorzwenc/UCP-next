@@ -1625,7 +1625,7 @@ function FolderTabs({ tabs, active, onPick, bad, max, onMore }: { tabs: FieldTab
     {shown.map((t, i) => { const on = i === active; return <button key={t.t} type="button" role="tab" aria-selected={on} onClick={() => onPick(i)}
       className={`relative -mb-px -me-px whitespace-nowrap border border-line-2 ${max ? "flex-auto px-1.5 py-2 text-[12.5px]" : "px-[18px] py-2.5 text-[13px]"} ${on ? "z-[2] bg-surface text-ink font-semibold border-b-surface shadow-[inset_0_2px_0_var(--brand)]" : "z-[1] bg-surface-2 text-ink-2 hover:text-ink"}`}>{t.t}{bad(t) && dot}</button>; })}
     {onMore && <button type="button" onClick={onMore} title={rest > 0 ? `${rest} more tab${rest === 1 ? "" : "s"} · open all ${tabs.length} in the editor` : "Open in the editor"} aria-label={rest > 0 ? `Open in the editor · ${rest} more tab${rest === 1 ? "" : "s"}` : "Open in the editor"}
-      className="relative z-[1] mb-1 ms-auto grid size-8 flex-none place-items-center border border-ink bg-ink text-surface hover:bg-ink-2"><SquarePen className="size-4" strokeWidth={1.8} aria-hidden />
+      className="relative z-[1] -mb-px ms-auto flex w-10 flex-none items-center justify-center self-stretch border border-ink bg-ink text-surface hover:bg-ink-2"><SquarePen className="size-4" strokeWidth={1.8} aria-hidden />
       {rest > 0 && <span aria-hidden className={`absolute -right-1.5 -top-1.5 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold leading-4 ring-2 ring-surface ${restBad ? "bg-brand text-white" : "bg-surface-2 text-ink"}`}>{rest}</span>}</button>}
   </div>;
 }
