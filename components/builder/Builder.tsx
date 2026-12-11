@@ -2,12 +2,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { startEditorTour, tourSeen } from "@/lib/editor/tour";
 import { DEVICE_W, DEVICES, type Device } from "@/lib/ucp/devices";
-import { Check, Lock, Languages, Sparkles, MoreHorizontal, ChevronLeft, ChevronDown, Users, Undo2, Redo2, GripVertical, Maximize2, Minimize2, Eye, Send, Settings, History, Copy, Trash2 } from "lucide-react";
+import { SquarePen, Check, Lock, Languages, Sparkles, MoreHorizontal, ChevronLeft, ChevronDown, Users, Undo2, Redo2, GripVertical, Maximize2, Minimize2, Eye, Send, Settings, History, Copy, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from "@/components/shadcn/dropdown-menu";
 import type { Block, PageView, PageStatus } from "@/lib/api/types";
 import { repoApi, ucpApi, ApiError } from "@/lib/api";
 import { blocksToComponents, componentsToBlocks } from "@/lib/repo/mapping";
-import { type Field, BLOCK_BY_TYPE, makeBlock, lines, joinLines, missingRequired, findDeep, mapDeep, makeColumns, columnsOf, COLUMN_LAYOUTS, TEMPLATES, channelOf, groupsFor, isMessagingPath, emailRegion, arrangeEmail, MESSAGING_FOLDER, isFormTemplate, isFormsPath, FORMS_FOLDER } from "@/lib/blocks/registry";
+import { type Field, BLOCK_BY_TYPE, makeBlock, lines, joinLines, missingRequired, findDeep, mapDeep, makeColumns, columnsOf, parentOf, removeDeep, moveInColumns, COLUMN_LAYOUTS, TEMPLATES, channelOf, groupsFor, isMessagingPath, emailRegion, arrangeEmail, MESSAGING_FOLDER, isFormTemplate, isFormsPath, FORMS_FOLDER } from "@/lib/blocks/registry";
 import { FormSettings } from "./panels/FormSettings";
 import { FormFlowPanel, FormNav, FormPageSwitch, FormProgress, RuleChips, SubmitPageView, hiddenOnView, viewOfBlock } from "./panels/FormFlow";
 import { RuleList, useFormFlow, type FormView } from "@/components/forms/rules";
@@ -19,7 +19,8 @@ import { MessageContract } from "@/components/messaging/MessageContract";
 import { AddHere, type AddHereTarget } from "./AddHere";
 import { ReviewChainDialog, ChainBar, ChangesDialog } from "./ReviewChain";
 import { chainOf, stepDeciders, type ChainStep, type ReviewChain } from "@/lib/ucp/types";
-import { RenderBlock, SiteChrome, MessageChrome, FormChrome, AssetsContext, EntitiesContext, InlineEditContext } from "@/lib/blocks/Render";
+import { RenderBlock, SiteChrome, MessageChrome, FormChrome, AssetsContext, EntitiesContext, InlineEditContext, ColumnChildContext } from "@/lib/blocks/Render";
+import type { ChildAction } from "@/lib/blocks/AssetsContext";
 import { bindingsOf, hasTokens, type ResolvedEntities } from "@/lib/ucp/tokens";
 import type { Bindings } from "@/lib/ucp/types";
 import { ContentPicker, ContentIcon, type ContentChoice } from "./ContentPicker";
@@ -233,7 +234,8 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
   const flow = useFormFlow(page.meta, page.path, page.title, (m) => say(m));
   const [formView, setFormViewRaw] = useState<FormView>({ page: "step", step: 0 });
   const [contractOpen, setContractOpen] = useState(false);
-  const selected = blocks.find((b) => b.id === sel);
+  const selected = sel ? findDeep(blocks, sel) : undefined; // a component inside a Column control is selected on its own
+  const selParent = sel ? parentOf(blocks, sel) : null;
   const missing = useMemo(() => blocks.reduce((n, b) => n + missingRequired(b).length, 0), [blocks]);
   /* Page lifecycle. Draft pages move between "blocks" (structure), "content" (fill in) and "preview" (visitor view) by clicking the steps;
      review / approved / published are read-only stages set by the workflow status. "Edit" always brings you back to editing the same page. */
@@ -330,14 +332,14 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     setBlocks(next); select(null); touched();
   };
   const setProp = (id: string, k: string, v: unknown) => mutate((b) => mapDeep(b, id, (x) => ({ ...x, props: { ...x.props, [k]: v } }))); // also reaches components inside columns
-  const blockName = (id: string) => { const b = blocksRef.current.find((x) => x.id === id); return b ? BLOCK_BY_TYPE[b.type].name : "Component"; };
+  const blockName = (id: string) => { const b = findDeep(blocksRef.current, id); return b ? BLOCK_BY_TYPE[b.type].name : "Component"; };
   /** Review: pick a text, an asset or a component to comment on (like Build the page, but nothing is edited). */
   const pickForComment = (el: HTMLElement) => { const t = pickAt(el, blockName); if (!t) return; setCommentTarget(t); if (focus) setFloatOpen(true); else { setRightTab("comments"); setRight(true); } };
   /** A comment's chip: scroll to the text, asset or component it is about and flash it. */
   const showBlock = (r: { id: string; field?: string }) => { if (!flash(canvasRef.current, r)) say("That part is not on the page any more"); };
   const onCommentList = (l: { block?: { id: string }; resolved?: unknown }[]) => { const open = l.filter((x) => !x.resolved); const c: Record<string, number> = {}; for (const x of open) if (x.block) c[x.block.id] = (c[x.block.id] ?? 0) + 1; setCommentCounts(c); setCommentTotal(open.length); setCommentCount(open.length); }; // resolved comments stay in the list but leave the page
   const reviewProps = reviewMode ? { target: commentTarget, onClearTarget: () => setCommentTarget(null), onShowBlock: showBlock, onList: onCommentList } : { onShowBlock: showBlock, onList: onCommentList };
-  const select = (id: string | null) => { if (id && isForm) { const v = viewOfBlock(blocks, id); if (v) setFormViewRaw(v); } setSel(id); setMode("select"); setPop(null); setMulti([]); if (id) setZen(false); if (id && right && rightTab === "block") setCfgSnapshot(blocks.find((b) => b.id === id)?.props ?? null); };
+  const select = (id: string | null) => { if (id && isForm) { const v = viewOfBlock(blocks, id); if (v) setFormViewRaw(v); } setSel(id); setMode("select"); setPop(null); setMulti([]); if (id) setZen(false); if (id && right && rightTab === "block") setCfgSnapshot(findDeep(blocks, id)?.props ?? null); };
   /** Scroll a block into view once React has painted it. */
   const [qcFlash, setQcFlash] = useState(""); // the block the quality checklist just pointed at
   const revealBlock = (id: string) => requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -410,14 +412,19 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     });
     select(id); revealBlock(id);
   };
-  const move = (id: string, d: number) => fixedPart(blocksRef.current.find((x) => x.id === id)?.type ?? "") ? say("The e-mail header and footer stay in place") : mutate((b) => { const i = b.findIndex((x) => x.id === id); const j = i + d; if (j < 0 || j >= b.length) return b; const c = b.slice(); [c[i], c[j]] = [c[j], c[i]]; return c; });
+  const move = (id: string, d: number) => parentOf(blocksRef.current, id) ? mutate((b) => moveInColumns(b, id, d, 0)) : fixedPart(blocksRef.current.find((x) => x.id === id)?.type ?? "") ? say("The e-mail header and footer stay in place") : mutate((b) => { const i = b.findIndex((x) => x.id === id); const j = i + d; if (j < 0 || j >= b.length) return b; const c = b.slice(); [c[i], c[j]] = [c[j], c[i]]; return c; });
   const fixedPart = (type: string) => channel === "email" && emailRegion(type) !== "body";
-  const remove = (id: string) => { const t = blocksRef.current.find((x) => x.id === id)?.type ?? ""; if (fixedPart(t)) { say(`The e-mail ${emailRegion(t)} is fixed: you can edit it, not remove it`); return; } mutate((b) => b.filter((x) => x.id !== id)); select(null); };
+  const remove = (id: string) => { const inCol = parentOf(blocksRef.current, id); if (inCol) { mutate((b) => removeDeep(b, id)); select(inCol.parent.id); say(`${blockName(id)} removed from the column`); return; }
+    const t = blocksRef.current.find((x) => x.id === id)?.type ?? ""; if (fixedPart(t)) { say(`The e-mail ${emailRegion(t)} is fixed: you can edit it, not remove it`); return; } mutate((b) => b.filter((x) => x.id !== id)); select(null); };
+  /** The small toolbar on a component inside a Column control. */
+  const childAct = (id: string, a: ChildAction) => { if (editing) commitInline(true); /* the text being edited is about to move or go */ if (a === "parent") { const at = parentOf(blocksRef.current, id); if (at) { select(at.parent.id); openCfgPanel(at.parent.id); } return; }
+    if (a === "remove") { remove(id); return; }
+    mutate((b) => moveInColumns(b, id, a === "up" ? -1 : a === "down" ? 1 : 0, a === "left" ? -1 : a === "right" ? 1 : 0)); };
   const duplicate = (b: Block) => fixedPart(b.type) ? say(`The e-mail ${emailRegion(b.type)} is fixed: you can edit it, not copy it`) : mutate((bl) => { const i = bl.findIndex((x) => x.id === b.id); const c = bl.slice(); c.splice(i + 1, 0, { ...b, id: makeBlock(b.type).id, props: { ...b.props } }); return c; });
   const configure = (id: string) => { setSel(id); setMode("select"); setPop(null); setZen(false); setRightTab("block"); setRight(true); setCfgSnapshot(blocks.find((b) => b.id === id)?.props ?? null); };
   /** Clicking a component opens Configure with its fields right away (not on phones, where the panel would cover the page). */
-  const openCfgPanel = (id: string) => { if (phone || !canEdit || locked) return; setRightTab("block"); setRight(true); setCfgSnapshot(blocksRef.current.find((b) => b.id === id)?.props ?? null); };
-  const closeConfigure = (keep: boolean) => { if (!keep && sel && cfgSnapshot) mutate((b) => b.map((x) => (x.id === sel ? { ...x, props: cfgSnapshot } : x))); setCfgSnapshot(null); if (backToInsights.current) { backToInsights.current = false; setRightTab("insights"); setRight(true); } else setRight(false); };
+  const openCfgPanel = (id: string) => { if (phone || !canEdit || locked) return; setRightTab("block"); setRight(true); setCfgSnapshot(findDeep(blocksRef.current, id)?.props ?? null); };
+  const closeConfigure = (keep: boolean) => { if (!keep && sel && cfgSnapshot) mutate((b) => mapDeep(b, sel, (x) => ({ ...x, props: cfgSnapshot }))); setCfgSnapshot(null); if (backToInsights.current) { backToInsights.current = false; setRightTab("insights"); setRight(true); } else setRight(false); };
   /* Latest values for timers and async work (the AI run applies ops 300 ms apart and must see its own previous result). */
   const blocksRef = useRef(blocks); const titleRef = useRef(title); const descRef = useRef(description); const taskSeq = useRef(0);
   useEffect(() => { blocksRef.current = blocks; titleRef.current = title; descRef.current = description; });
@@ -736,9 +743,9 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     return () => { window.removeEventListener("ucp:add-block", onAdd); window.removeEventListener("ucp:ai", onAi); };
   });
   function enterEdit(id: string, target?: HTMLElement, at?: { x: number; y: number }) {
-    const b = blocks.find((x) => x.id === id); if (!b || b.props.locked) { say("This block is locked. Unlock it from the More menu."); return; }
+    const b = findDeep(blocks, id); if (!b || b.props.locked) { say("This block is locked. Unlock it from the More menu."); return; }
     setSel(id); setMode("edit"); setPop(null);
-    const ie = target?.closest<HTMLElement>(".ie") ?? canvasRef.current?.querySelector<HTMLElement>(`.cblk[data-id="${id}"] .ie`) ?? undefined;
+    const ie = target?.closest<HTMLElement>(".ie") ?? canvasRef.current?.querySelector<HTMLElement>(`.cblk[data-id="${id}"] .ie, [data-child="${id}"] .ie`) ?? undefined;
     // A token span may have been remounted by the commit that just happened: look it up again by its key.
     if (ie) { const k = ie.dataset.inline ?? ""; setTimeout(() => { const el = ie.isConnected ? ie : canvasRef.current?.querySelector<HTMLElement>(`.ie[data-inline="${CSS.escape(k)}"]`); if (!el) return; startInline(el);
       /* put the caret where the person clicked (plain text only; text with tokens switches to its raw form first) */
@@ -755,13 +762,14 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     const t = e.target as HTMLElement; const colAdd = t.closest<HTMLElement>("[data-col-add]"); if (colAdd && canAddHere && !patternMode) { e.stopPropagation(); openColAdd(colAdd); return; } if (t.closest("[data-ui]")) return;
     if (patternMode) { const pb = t.closest<HTMLElement>(".cblk"); e.preventDefault(); if (pb) toggleMulti(pb.dataset.id!); return; }
     const blk = t.closest<HTMLElement>(".cblk"); if (!blk) { if (editing) commitInline(true); select(null); return; }
-    const id = blk.dataset.id!; const ie = t.closest<HTMLElement>(".ie");
+    const id = t.closest<HTMLElement>("[data-child]")?.dataset.child ?? blk.dataset.id!; const ie = t.closest<HTMLElement>(".ie"); // inside a Column control, the component clicked
+
     if ((e.shiftKey || e.metaKey || e.ctrlKey) && canEdit && !locked) { e.preventDefault(); if (editing) commitInline(true); setMode("select"); setPop(null); toggleMulti(id); return; } // Shift / ⌘-click: group components for a design pattern
     if (t.closest("a, summary, .s-cta")) e.preventDefault();
     /* One click on a text edits it straight away (caret where you clicked); a click elsewhere in the block selects the block. */
     if (ie && editing && editingEl.current === ie) return; // moving the caret inside the text being edited
     if (ie && canEdit && !locked) {
-      const b = blocks.find((x) => x.id === id)!; if (b.props.locked) { if (id !== sel) select(id); say("This block is locked. Unlock it from the More menu."); return; }
+      const b = findDeep(blocks, id)!; if (b.props.locked) { if (id !== sel) select(id); say("This block is locked. Unlock it from the More menu."); return; }
       e.preventDefault(); if (editing) commitInline(true);
       const cta = t.closest(".s-cta"); const hasLink = BLOCK_BY_TYPE[b.type].fields.some((f) => f.k === "link");
       if (cta && hasLink && !ie.dataset.inline!.includes("|")) { setSel(id); setMode("edit"); setCtaPop({ id, labelKey: ie.dataset.inline!.split("|")[1], linkKey: "link" }); return; }
@@ -771,7 +779,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
     if (editing && !ie) commitInline(true);
     if (!(right && rightTab === "block")) openCfgPanel(id);
   }
-  function onCanvasDouble(e: React.MouseEvent) { if (preview) return; const t = e.target as HTMLElement; if (t.closest("[data-ui]")) return; const blk = t.closest<HTMLElement>(".cblk"); if (!blk) return; if (editing && editingEl.current?.contains(t)) return; /* double-click inside the text being edited selects a word */ if (editing) commitInline(true); enterEdit(blk.dataset.id!, t); }
+  function onCanvasDouble(e: React.MouseEvent) { if (preview) return; const t = e.target as HTMLElement; if (t.closest("[data-ui]")) return; const blk = t.closest<HTMLElement>(".cblk"); if (!blk) return; if (editing && editingEl.current?.contains(t)) return; /* double-click inside the text being edited selects a word */ if (editing) commitInline(true); enterEdit(t.closest<HTMLElement>("[data-child]")?.dataset.child ?? blk.dataset.id!, t); }
   function onCanvasKey(e: React.KeyboardEvent) {
     if (contentPick) return; // a dialog is open: it handles its own keys
     if (e.key === "Escape") { e.preventDefault(); if (editing) commitInline(false); else if (ctaPop || pop) { setCtaPop(null); setPop(null); } else if (mode === "edit") setMode("select"); else select(null); return; }
@@ -1149,7 +1157,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
           <div ref={canvasRef} className={`bld-pad stage-ground ${stageMark} ${focus ? "editor-ground flex-1 overflow-auto px-0 py-4" : "editor-ground flex-1 overflow-auto p-6 pb-24"} ${canEdit && !locked && !preview && !focus ? "can-edit" : ""} ${reviewMode ? "review-pick" : ""} ${patternMode ? "pattern-pick" : ""}`} style={{ paddingLeft: padL, paddingRight: padR }} onClick={onCanvasClick} onMouseMove={onCanvasMove} onDragOver={onCanvasDragOver} onDrop={onCanvasDrop} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropAt(null); }} onMouseLeave={() => { if (!qcPinned) setQcTarget(null); }} onDoubleClick={onCanvasDouble} onKeyDown={onCanvasKey} onInput={onInlineInput}>
             {isForm && <FormPageSwitch blocks={blocks} view={formView} layout={flow.layout} onView={goForm} />}
             {(() => { return <div className="bld-frame" style={{ width: siteW, zoom: fit, margin: "0 auto", ["--bld-unzoom" as string]: 1 / fit }}>
-            <AssetsContext.Provider value={assetMap}><EntitiesContext.Provider value={entities}><InlineEditContext.Provider value={inlineCtx}><ChromeFor channel={channel} host={isForm ? { title: host?.title ?? "Host page", crumbs: (host?.path.replace(root, "") ?? "").split("/").filter(Boolean) } : undefined} marketName={marketName} crumbs={[...rel.split("/").filter(Boolean).slice(0, -1), title]} device={shownDevice}>
+            <AssetsContext.Provider value={assetMap}><EntitiesContext.Provider value={entities}><InlineEditContext.Provider value={inlineCtx}><ColumnChildContext.Provider value={{ sel, act: canEdit && !locked && !preview && !focus ? childAct : undefined }}><ChromeFor channel={channel} host={isForm ? { title: host?.title ?? "Host page", crumbs: (host?.path.replace(root, "") ?? "").split("/").filter(Boolean) } : undefined} marketName={marketName} crumbs={[...rel.split("/").filter(Boolean).slice(0, -1), title]} device={shownDevice}>
               {isForm && flow.layout === "wizard" && <FormProgress blocks={blocks} view={formView} submitTitle={flow.submitPage.heading} />}
               {isForm && formView.page === "submit" && <SubmitPageView blocks={blocks} flow={flow} onView={goForm} onEdit={() => openRight("page")} onEditButton={() => { openRight("page"); setTimeout(() => document.getElementById("fs-submit-button")?.scrollIntoView({ block: "start", behavior: "smooth" }), 120); }} preview={preview} />}
               {blocks.length ? blocks.map((b, i) => { const line = dropAt === i && <div data-ui aria-hidden className="relative z-20 -my-px h-0.5 bg-brand" />; return <Fragment key={b.id}>{channel === "email" && guides && <EmailRegionLabel blocks={blocks} i={i} />}{line}{i > 0 && gap(i)}{(() => { const isSel = sel === b.id; const def = BLOCK_BY_TYPE[b.type]; return <div key={b.id} data-id={b.id} className={`cblk ${isSel ? "sel" : ""} ${commentTarget?.id === b.id && !commentTarget.field ? "cmt-target" : ""} ${isSel && mode === "edit" ? "editmode" : ""} ${b.props.hidden ? "hidden-blk" : ""} ${b.props.locked ? "locked" : ""} ${multi.includes(b.id) ? "multi" : ""} ${movingId === b.id ? "opacity-40" : ""} ${crit.blocks.has(b.id) ? "crit-blk" : ""} ${qcFlash === b.id ? "qc-flash" : ""} ${isForm && hiddenOnView(blocks, i, formView, flow.layout) ? "hidden!" : ""}`} tabIndex={0}>
@@ -1166,7 +1174,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
               : <div className="m-7 p-11 border-2 border-dashed border-line-2 rounded-xl text-center text-ink-2 text-base">How do you want to start this page?<small className="block text-sm text-ink-3 mt-1.5">Pick a layout, or add components one by one from the left.</small><div className="grid grid-cols-3 gap-3 mt-4 text-left">{TEMPLATES.filter((t) => t.blocks.length).slice(0, 3).map((t) => <button key={t.id} className="border border-line-2 bg-surface p-3.5 text-left hover:border-ink" onClick={() => mutate(() => t.blocks.map((x) => makeBlock(x, x === "mast" ? { heading: title } : {})))}><b className="block text-sm">{t.name}</b><small className="text-xs text-ink-3">{t.desc}</small></button>)}</div></div>}
             {dropAt === blocks.length && blocks.length > 0 && <div data-ui aria-hidden className="relative z-20 -my-px h-0.5 bg-brand" />}
             {blocks.length > 0 && gap(blocks.length)}
-            {isForm && <FormNav blocks={blocks} view={formView} layout={flow.layout} onView={goForm} onEdit={(id) => { select(id); configure(id); }} preview={preview} />}</ChromeFor></InlineEditContext.Provider></EntitiesContext.Provider></AssetsContext.Provider></div>; })()}
+            {isForm && <FormNav blocks={blocks} view={formView} layout={flow.layout} onView={goForm} onEdit={(id) => { select(id); configure(id); }} preview={preview} />}</ChromeFor></ColumnChildContext.Provider></InlineEditContext.Provider></EntitiesContext.Provider></AssetsContext.Provider></div>; })()}
           </div>
           {addHere && <AddHere target={addHere} groups={groupsFor(channel, isForm)} onPick={pickHere} onClose={() => setAddHere(null)} />}
           {editing && <div data-ui className="absolute left-1/2 -translate-x-1/2 bottom-6 flex gap-1 bg-foreground rounded-lg p-1 shadow-xl z-20 text-white text-xs" onMouseDown={(e) => e.preventDefault()}><span className="px-2 py-1.5 text-white/70">Editing text</span><button className="px-2.5 py-1.5 rounded hover:bg-white/15 inline-flex items-center" title="Choose content from an entity (or type {{ to insert at the cursor)" aria-label="Choose content from an entity" onClick={() => { setTokTyped(false); setContentPick({ target: "inline", label: "this text" }); }}><ContentIcon /></button><button className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-good font-medium" onClick={() => { commitInline(true); say("Saved"); }}><Check className="size-3.5" strokeWidth={2} aria-hidden />Save</button><button className="inline-flex items-center gap-1 px-3 py-1.5 rounded hover:bg-white/15" onClick={() => commitInline(false)}><svg viewBox="0 0 24 24" aria-hidden className="size-3.5 fill-none stroke-current" strokeWidth={1.8} strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>Cancel</button></div>}
@@ -1268,7 +1276,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
               </Section>
             </div>
             : !selected ? <div className="p-4 text-ink-3"><b className="block text-sm text-ink mb-1.5">Nothing selected</b>Click a block on the page to see its settings here.<div className="mt-3.5 flex flex-col gap-1.5">{blocks.slice(0, 8).map((k, ix) => <button key={k.id} className="btn btn-sm btn-secondary justify-start" onClick={() => configure(k.id)}>{ix + 1}. {BLOCK_BY_TYPE[k.type].name}</button>)}</div></div>
-            : <><ConfigForm block={selected} index={blocks.indexOf(selected)} count={blocks.length} marketId={marketId} setProp={(k, v) => setProp(selected.id, k, v)} entities={entities} canEdit={canEdit && !locked} onFieldFocus={(k, l, start, end) => { if (editing) commitInline(true); lastField.current = { blockId: selected.id, k, l, start, end }; }} onChoose={(k, l) => setContentPick({ target: "field", blockId: selected.id, k, l })} after={isForm && FORM_FIELD_TYPES.includes(selected.type) ? <Section t="Validation" open><FieldValidation key={selected.id} type={selected.type} props={selected.props} setProp={(k, v) => setProp(selected.id, k, v)} editable={canEdit && !locked} /></Section> : undefined} />{isForm && (FORM_FIELD_TYPES.includes(selected.type) || selected.type === "formstep") && selected.type !== "fconsent" && <div className="border-t border-line px-3.5 py-3"><div className="mb-1 text-xs font-semibold">Rules</div><p className="mb-2 text-xs text-ink-3">{selected.type === "formstep" ? "Skip this step depending on an earlier answer." : "When should this field appear, disappear or become required? Rules read answers given earlier in the form."}</p><RuleList rules={flow.rules} putRules={flow.putRules} blocks={blocks} editable={canEdit && !locked} only={(r) => selected.type === "formstep" ? r.then.action === "skip-step" && r.then.target === String(selected.props.title ?? "") : r.when.field === String(selected.props.name ?? "") || (r.then.action !== "skip-step" && r.then.target === String(selected.props.name ?? ""))} seed={selected.type === "formstep" ? { step: String(selected.props.title ?? "") } : { target: String(selected.props.name ?? "") }} empty={selected.type === "formstep" ? "No rule skips this step." : "No rules on this field yet."} /></div>}</>}
+            : <>{selParent && <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-2 text-xs"><button type="button" className="inline-flex items-center gap-1 font-medium text-ink hover:underline" onClick={() => { select(selParent.parent.id); openCfgPanel(selParent.parent.id); }}><ChevronLeft className="size-3.5" aria-hidden />Column control</button><span className="text-ink-3">· in column {selParent.k + 1} of {columnsOf(selParent.parent).length}</span></div>}<ConfigForm key={selected.id} block={selected} index={blocks.indexOf(selected)} count={blocks.length} marketId={marketId} setProp={(k, v) => setProp(selected.id, k, v)} entities={entities} canEdit={canEdit && !locked} onFieldFocus={(k, l, start, end) => { if (editing) commitInline(true); lastField.current = { blockId: selected.id, k, l, start, end }; }} onChoose={(k, l) => setContentPick({ target: "field", blockId: selected.id, k, l })} after={isForm && FORM_FIELD_TYPES.includes(selected.type) ? <Section t="Validation" open><FieldValidation key={selected.id} type={selected.type} props={selected.props} setProp={(k, v) => setProp(selected.id, k, v)} editable={canEdit && !locked} /></Section> : undefined} />{isForm && (FORM_FIELD_TYPES.includes(selected.type) || selected.type === "formstep") && selected.type !== "fconsent" && <div className="border-t border-line px-3.5 py-3"><div className="mb-1 text-xs font-semibold">Rules</div><p className="mb-2 text-xs text-ink-3">{selected.type === "formstep" ? "Skip this step depending on an earlier answer." : "When should this field appear, disappear or become required? Rules read answers given earlier in the form."}</p><RuleList rules={flow.rules} putRules={flow.putRules} blocks={blocks} editable={canEdit && !locked} only={(r) => selected.type === "formstep" ? r.then.action === "skip-step" && r.then.target === String(selected.props.title ?? "") : r.when.field === String(selected.props.name ?? "") || (r.then.action !== "skip-step" && r.then.target === String(selected.props.name ?? ""))} seed={selected.type === "formstep" ? { step: String(selected.props.title ?? "") } : { target: String(selected.props.name ?? "") }} empty={selected.type === "formstep" ? "No rule skips this step." : "No rules on this field yet."} /></div>}</>}
           </div>}
           </LockedVeil>
           {rightTab === "block" && selected && !lockReason && <div className="flex justify-end gap-2 px-3.5 py-2.5 border-t border-line bg-surface"><button className="btn btn-sm btn-secondary" onClick={() => closeConfigure(false)}>Cancel</button><button className="btn btn-sm btn-primary" onClick={() => { closeConfigure(true); say("Component updated · Save the page when you're done"); }}>Save</button></div>}
@@ -1610,16 +1618,15 @@ function contentTabs(fields: Field[]): FieldTab[] {
   return out;
 }
 const PANEL_TABS = 3;
-function FolderTabs({ tabs, active, onPick, bad, max, onMore, onExpand }: { tabs: FieldTab[]; active: number; onPick: (i: number) => void; bad: (t: FieldTab) => boolean; max?: number; onMore?: () => void; onExpand?: () => void }) {
+function FolderTabs({ tabs, active, onPick, bad, max, onMore }: { tabs: FieldTab[]; active: number; onPick: (i: number) => void; bad: (t: FieldTab) => boolean; max?: number; onMore?: () => void }) {
   const shown = max ? tabs.slice(0, max) : tabs; const rest = tabs.length - shown.length; const restBad = tabs.slice(shown.length).some(bad);
   const dot = <span aria-label="has a required field to fix" className="inline-block size-1.5 rounded-full bg-brand ms-1.5 align-middle" />;
   return <div role="tablist" className="flex items-end border-b border-line-2 pt-1">
     {shown.map((t, i) => { const on = i === active; return <button key={t.t} type="button" role="tab" aria-selected={on} onClick={() => onPick(i)}
       className={`relative -mb-px -me-px whitespace-nowrap border border-line-2 ${max ? "flex-auto px-1.5 py-2 text-[12.5px]" : "px-[18px] py-2.5 text-[13px]"} ${on ? "z-[2] bg-surface text-ink font-semibold border-b-surface shadow-[inset_0_2px_0_var(--brand)]" : "z-[1] bg-surface-2 text-ink-2 hover:text-ink"}`}>{t.t}{bad(t) && dot}</button>; })}
-    {rest > 0 && <button type="button" onClick={onMore} title={`${rest} more tab${rest === 1 ? "" : "s"} · open all ${tabs.length} in the large editor`} aria-label={`Show ${rest} more tab${rest === 1 ? "" : "s"} in the large editor`}
-      className="relative z-[1] mb-1 ms-1 grid size-8 flex-none place-items-center border border-ink bg-ink text-surface hover:bg-ink-2"><MoreHorizontal className="size-4" strokeWidth={2} aria-hidden />
-      <span aria-hidden className={`absolute -right-1.5 -top-1.5 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold leading-4 ring-2 ring-surface ${restBad ? "bg-brand text-white" : "bg-surface-2 text-ink"}`}>{rest}</span></button>}
-    {!rest && onExpand && <button type="button" onClick={onExpand} title="Open in the large editor" aria-label="Open in the large editor" className="ms-auto mb-1 grid size-7 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">⤢</button>}
+    {onMore && <button type="button" onClick={onMore} title={rest > 0 ? `${rest} more tab${rest === 1 ? "" : "s"} · open all ${tabs.length} in the editor` : "Open in the editor"} aria-label={rest > 0 ? `Open in the editor · ${rest} more tab${rest === 1 ? "" : "s"}` : "Open in the editor"}
+      className="relative z-[1] mb-1 ms-auto grid size-8 flex-none place-items-center border border-ink bg-ink text-surface hover:bg-ink-2"><SquarePen className="size-4" strokeWidth={1.8} aria-hidden />
+      {rest > 0 && <span aria-hidden className={`absolute -right-1.5 -top-1.5 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold leading-4 ring-2 ring-surface ${restBad ? "bg-brand text-white" : "bg-surface-2 text-ink"}`}>{rest}</span>}</button>}
   </div>;
 }
 /** Column control: pick the layout, see what each column holds. Components go in from each column's "+ Add" on the page. */
@@ -1662,21 +1669,21 @@ function ConfigForm({ block: selected, index, count, marketId, setProp, entities
       {(f.t === "text" || f.t === "textarea") && <Inherited value={String(v ?? "")} entities={entities} onStop={(text) => setProp(f.k, text)} />}
       {invalid ? <div className="text-xs text-crit mt-1">Required before the page can be sent for review.</div> : f.hint && f.t !== "lines" ? <div className="text-xs text-ink-3 mt-1">{f.hint}</div> : null}</div>; };
   const toFix = tabs.filter(tabBad);
-  /* One row of tabs. When they do not all fit, the row keeps the first three and ends in a "⋯" button
-     (with the number of hidden tabs) that opens every tab in the large editor. */
+  /* One row of tabs, always ending in the same button that opens the component in the editor window —
+     for one tab or fifteen. When tabs do not fit, the row keeps the first three and the button shows how many are hidden. */
   const shownTabs = PANEL_TABS;
   // The intro carries the panel's standard 16px inset; the sections below are flush to the
   // panel and add their own, so Configure lines up with Page settings exactly.
   return <div className="flex flex-col">
     <div className="flex items-start gap-3 px-4 py-3"><div className="min-w-0 flex-1"><b className="text-sm">{def.name}</b><div className="text-xs text-ink-3">{def.desc}</div></div>
-      {tabs.length > 1 && tabs.length <= PANEL_TABS && <button type="button" onClick={() => setBig(true)} title="Edit every tab of this component in a large window" className="btn btn-sm btn-secondary shrink-0 whitespace-nowrap"><span aria-hidden>⤢</span>Open editor</button>}</div>
-    {tabs.length > 1
-      ? <div className="px-3.5 pb-4"><FolderTabs tabs={tabs} active={Math.min(active, shownTabs - 1)} onPick={pick} bad={tabBad} max={shownTabs} onMore={() => { pick(shownTabs); setBig(true); }} />
+</div>
+    {tabs.length >= 1
+      ? <div className="px-3.5 pb-4"><FolderTabs tabs={tabs} active={Math.min(active, shownTabs - 1)} onPick={pick} bad={tabBad} max={shownTabs} onMore={() => { if (tabs.length > shownTabs) pick(shownTabs); setBig(true); }} />
           <div role="tabpanel" className="flex flex-col gap-3 border border-t-0 border-line-2 bg-surface p-3">{tabs[Math.min(active, shownTabs - 1)].fields.map(fieldUi)}</div></div>
       : selected.type === "columns" ? <ColumnLayoutPicker block={selected} setProp={setProp} canEdit={canEdit} />
       : <Section t="Content">{fields.filter((f) => !SETTING_KEYS.includes(f.k)).map(fieldUi)}</Section>}
     {after}
-    {tabs.length > 1 && <div className="px-4 pt-1 pb-1.5 text-[11px] uppercase tracking-[.06em] text-ink-3">Component settings</div>}
+    {tabs.length >= 1 && <div className="px-4 pt-1 pb-1.5 text-[11px] uppercase tracking-[.06em] text-ink-3">Component settings</div>}
     <Section t="Layout" open={false}>{settingFields.map(fieldUi)}<div><label className="block text-xs text-ink-2 font-medium mb-1">Width</label><Seg P={P} setProp={setProp} k="layout" label="Width" opts={["full", "contained", "narrow"]} /></div><div><label className="block text-xs text-ink-2 font-medium mb-1">Spacing</label><Seg P={P} setProp={setProp} k="spacing" label="Spacing" opts={["default", "compact", "roomy"]} /></div></Section>
     <Section t="Behaviour" open={false}><Tog P={P} setProp={setProp} k="hidden" l="Hidden (not rendered on the live site)" /><Tog P={P} setProp={setProp} k="hideMobile" l="Hide on mobile" /><Tog P={P} setProp={setProp} k="locked" l="Locked (no edits until unlocked)" /><Tog P={P} setProp={setProp} k="personalise" l="Targeting enabled (Adobe Target segment)" /></Section>
     <Section t="Metadata" open={false}><div className="text-xs text-ink-2 font-medium">Node<ReadOnly>jcr:content/root/{selected.id}</ReadOnly></div><div className="text-xs text-ink-2 font-medium">sling:resourceType<ReadOnly>hsbc/components/{selected.type}</ReadOnly></div></Section>

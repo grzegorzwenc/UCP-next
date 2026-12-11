@@ -23,6 +23,20 @@ export const BLOCKS: BlockDef[] = [
   { type: "linktiles", group: "HSBC tiles", name: "Link tiles", desc: "Three bordered tiles with chevron headings",
     fields: [{ k: "heading", l: "Heading", t: "text" }, { k: "items", l: "Tiles", t: "lines", hint: "Title | Text | Link" }],
     defaults: { heading: "Not the right type of card?", items: "Purchase credit cards | Buy now and spread the cost of all your purchases, large or small. | /credit-cards/purchase\nBalance transfer credit cards | Give yourself some breathing room with our balance transfer options. | /credit-cards/balance-transfer\nCredit-builder credit cards | Build your credit score when you spend and repay on time. | /credit-cards/credit-builder" } },
+  { type: "spotlight", group: "HSBC tiles", name: "Product spotlight", desc: "One product in depth: photo, highlights, key rates, who can apply and a button",
+    fields: [{ k: "heading", l: "Heading", t: "text", req: true }, { k: "intro", l: "Introduction", t: "textarea", rich: true },
+      { k: "highlights", l: "Highlights", t: "lines", hint: "Icon | Title | Text" }, { k: "rates", l: "Key rates", t: "lines", hint: "Label | Value" },
+      { k: "eligibility", l: "Eligibility", t: "lines", hint: "One condition per line" }, { k: "steps", l: "How to apply", t: "lines", hint: "Step title | What happens" },
+      { k: "cta", l: "Button label", t: "text" }, { k: "link", l: "Button link", t: "text", mono: true },
+      { k: "image", l: "Photo", t: "asset" }, { k: "alt", l: "Alt text", t: "text", hint: "What the photo shows, for screen readers." },
+      { k: "note", l: "Small print", t: "text" }],
+    defaults: { heading: "HSBC Premier Account", intro: "Global banking with a dedicated team, worldwide travel insurance and preferential rates.",
+      highlights: "shield | Worldwide travel insurance | Cover for you and your family, wherever you go.\nclock | 24/7 Premier support | A dedicated team, day and night.\nwallet | Preferential rates | Better rates on savings and borrowing.",
+      rates: "Monthly fee | £0\nArranged overdraft | 21.9% EAR\nPremier savings | 4.10% AER",
+      eligibility: "You're 18 or over and live in the UK\nYou pay in at least £100,000 a year, or hold £100,000 in savings with HSBC\nYou have a Premier relationship in another country",
+      steps: "Check you're eligible | It takes two minutes.\nApply online | Most people finish in about 10 minutes.\nMeet your Premier team | We'll call within 2 working days.",
+      cta: "Apply now", link: "/premier/apply", image: "hero-cards", alt: "",
+      note: "Eligibility criteria apply. Overdrafts are subject to status. Rates correct as at 15 September 2027." } },
   { type: "footnotes", group: "HSBC tiles", name: "Additional information", desc: "Grey footnotes section at the bottom of the page",
     fields: [{ k: "heading", l: "Heading", t: "text" }, { k: "items", l: "Notes", t: "lines" }],
     defaults: { heading: "Additional information", items: "You will not be able to apply for a credit limit increase in the first 6 months after your card is opened.\nEligible spend excludes cash advances, fees, balance transfers, cheques, refunds, interest or any other charges." } },
@@ -140,6 +154,18 @@ export const flatBlocks = (bs: Block[]): Block[] => bs.flatMap((b) => (b.type ==
 export const findDeep = (bs: Block[], id: string): Block | undefined => flatBlocks(bs).find((b) => b.id === id);
 /** Replace one block anywhere on the page (top level or inside a column). */
 export const mapDeep = (bs: Block[], id: string, fn: (b: Block) => Block): Block[] => bs.map((b) => (b.id === id ? fn(b) : b.type === "columns" ? { ...b, props: { ...b.props, cols: columnsOf(b).map((col) => mapDeep(col, id, fn)) } } : b));
+/** Where a component sits inside a Column control, if it does. */
+export const parentOf = (bs: Block[], id: string): { parent: Block; k: number; i: number } | null => {
+  for (const b of bs) if (b.type === "columns") { const cols = columnsOf(b); for (let k = 0; k < cols.length; k++) { const i = cols[k].findIndex((x) => x.id === id); if (i >= 0) return { parent: b, k, i }; } }
+  return null; };
+/** Remove a component from the page or from whichever column holds it. */
+export const removeDeep = (bs: Block[], id: string): Block[] => bs.filter((b) => b.id !== id).map((b) => (b.type === "columns" ? { ...b, props: { ...b.props, cols: columnsOf(b).map((col) => col.filter((x) => x.id !== id)) } } : b));
+/** Move a component inside its Column control: `dy` up/down within the column, `dx` into the column on the left/right (at its end). */
+export const moveInColumns = (bs: Block[], id: string, dy: number, dx: number): Block[] => { const at = parentOf(bs, id); if (!at) return bs;
+  return mapDeep(bs, at.parent.id, (c) => { const cols = columnsOf(c).map((col) => col.slice()); const [b] = cols[at.k].splice(at.i, 1);
+    if (dx) { const k = at.k + dx; if (k < 0 || k >= cols.length) return c; cols[k].push(b); }
+    else { const i = at.i + dy; if (i < 0 || i > cols[at.k].length) return c; cols[at.k].splice(i, 0, b); }
+    return { ...c, props: { ...c.props, cols } }; }); };
 /** A new Column control with `first` (if any) in the first column and the others empty. */
 export const makeColumns = (n: number, first?: Block): Block => makeBlock("columns", { n, cols: Array.from({ length: n }, (_, i) => (i === 0 && first ? [first] : [])) });
 

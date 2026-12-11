@@ -11,6 +11,9 @@ export const EntitiesContext = createContext<ResolvedEntities>({});
 
 /** Inline editing state from the builder: the span being edited shows its raw text (tokens), `gen` remounts spans after an edit. */
 /** `raw`: show {{alias.field}} tokens as written (builder edit view); otherwise show the entity values (preview, live). */
+/** Builder only: which component inside a Column control is selected, and what its small toolbar can do. */
+export type ChildAction = "up" | "down" | "left" | "right" | "remove" | "parent";
+export const ColumnChildContext = createContext<{ sel: string | null; act?: (id: string, a: ChildAction) => void }>({ sel: null });
 export const InlineEditContext = createContext<{ editing: string | null; gen: number; raw?: boolean }>({ editing: null, gen: 0 });
 
 /** Mast surface: real photo as background when the `image` prop points at an asset we hold data for (also via a {{alias.field}} token), HSBC grey gradient otherwise. */

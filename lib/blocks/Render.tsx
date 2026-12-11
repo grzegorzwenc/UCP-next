@@ -3,8 +3,8 @@ import { BLOCK_BY_TYPE, columnsOf, columnsTemplate, lines } from "./registry";
 import { useContext } from "react";
 import { smsSegments } from "./sms";
 import { stockPhoto } from "./photo";
-import { AssetsContext, EntitiesContext, InlineEditContext, MastSurface, RichInline, RichText } from "./AssetsContext";
-export { AssetsContext, EntitiesContext, InlineEditContext };
+import { AssetsContext, ColumnChildContext, EntitiesContext, InlineEditContext, MastSurface, RichInline, RichText } from "./AssetsContext";
+export { AssetsContext, ColumnChildContext, EntitiesContext, InlineEditContext };
 
 const ICONS: Record<string, string> = {
   star: "M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z",
@@ -40,11 +40,21 @@ export function RenderBlock({ b }: { b: Block }) {
       return <div className="s-foot"><h3><T id={id} f="heading">{p.heading || "Additional information"}</T></h3><ol>{lines(p.items).map((r, i) => <li key={i}><T id={id} f="items" r={i} c={0}>{r.join(" | ")}</T></li>)}</ol></div>;
     case "banner":
       return <div className={`s-banner ${p.style === "light" ? "light" : ""}`}><div><h3><T id={id} f="heading">{p.heading}</T></h3><p><T id={id} f="text">{p.text}</T></p></div>{p.cta && <span className="s-cta"><T id={id} f="cta">{p.cta}</T></span>}</div>;
-    case "columns": { const cols = columnsOf(b); const tpl = columnsTemplate(cols.length, p.split);
-      return <div className="s-cols" style={{ gridTemplateColumns: tpl }}>{cols.map((col, k) => <div className="s-col" key={k} data-col={k}>
-        {col.map((c) => <div className="s-colblk" key={c.id} data-child={c.id}><RenderBlock b={c} /></div>)}
-        <button type="button" data-ui className={`s-col-add ${col.length ? "more" : ""}`} data-col-add={`${id}|${k}`}><span aria-hidden>+</span>{col.length ? "Add to this column" : "Add a component"}</button>
-      </div>)}</div>; }
+    case "columns":
+      return <Columns b={b} />;
+    case "spotlight":
+      return <div className="s-spot">
+        <div className="s-spot-top"><div><h2 className="s-h2"><T id={id} f="heading">{p.heading}</T></h2>{p.intro && <RichText k={`${id}|intro`} value={p.intro} className="s-p" />}
+          {p.cta && <span className="s-cta" style={{ marginTop: 16, display: "inline-block" }}><T id={id} f="cta">{p.cta}</T></span>}</div>
+          <AssetImg id={p.image} alt={p.alt} className="s-spot-img" /></div>
+        {lines(p.highlights).length > 0 && <div className="s-spot-hl">{lines(p.highlights).map(([ic, t, d], i) => <div key={i}><svg viewBox="0 0 24 24" aria-hidden><path d={ICONS[ic] ?? ICONS.star} /></svg><b><T id={id} f="highlights" r={i} c={1}>{t}</T></b><span><T id={id} f="highlights" r={i} c={2}>{d}</T></span></div>)}</div>}
+        <div className="s-spot-cols">
+          {lines(p.rates).length > 0 && <div><h3>Key rates</h3><div className="s-facts">{lines(p.rates).map(([l, v], i) => <div key={i}><b><T id={id} f="rates" r={i} c={0}>{l}</T></b><span><T id={id} f="rates" r={i} c={1}>{v}</T></span></div>)}</div></div>}
+          {lines(p.eligibility).length > 0 && <div><h3>Who can apply</h3><ul>{lines(p.eligibility).map((r, i) => <li key={i}><T id={id} f="eligibility" r={i} c={0}>{r.join(" | ")}</T></li>)}</ul></div>}
+          {lines(p.steps).length > 0 && <div><h3>How to apply</h3><ol>{lines(p.steps).map(([t, d], i) => <li key={i}><b><T id={id} f="steps" r={i} c={0}>{t}</T></b> <T id={id} f="steps" r={i} c={1}>{d}</T></li>)}</ol></div>}
+        </div>
+        {p.note && <p className="s-disc" style={{ marginTop: 16 }}><T id={id} f="note">{p.note}</T></p>}
+      </div>;
     case "text":
       return <div>{p.heading && <h2 className="s-h2"><T id={id} f="heading">{p.heading}</T></h2>}<RichText k={`${id}|body`} value={p.body} className="s-p" /></div>;
     case "facts":
@@ -121,6 +131,25 @@ export function RenderBlock({ b }: { b: Block }) {
   }
 }
 
+/** Column control. In the builder a component inside a column is selected on its own and gets a small toolbar. */
+function Columns({ b }: { b: Block }) {
+  const { sel, act } = useContext(ColumnChildContext);
+  const cols = columnsOf(b); const id = b.id;
+  return <div className="s-cols" style={{ gridTemplateColumns: columnsTemplate(cols.length, b.props.split) }}>{cols.map((col, k) => <div className="s-col" key={k} data-col={k}>
+    {col.map((c, i) => <div className={`s-colblk ${sel === c.id ? "child-sel" : ""}`} key={c.id} data-child={c.id}>
+      {sel === c.id && act && <div data-ui className="s-child-bar" role="toolbar" aria-label={`${BLOCK_BY_TYPE[c.type]?.name ?? c.type} in column ${k + 1}`}>
+        <button type="button" title="Select the whole Column control" aria-label="Select the whole Column control" onClick={() => act(c.id, "parent")}>⤒</button><i />
+        <b>{BLOCK_BY_TYPE[c.type]?.name ?? c.type}</b><i />
+        <button type="button" title="Move up" aria-label="Move up" disabled={i === 0} onClick={() => act(c.id, "up")}>↑</button>
+        <button type="button" title="Move down" aria-label="Move down" disabled={i === col.length - 1} onClick={() => act(c.id, "down")}>↓</button>
+        <button type="button" title="Move to the column on the left" aria-label="Move to the column on the left" disabled={k === 0} onClick={() => act(c.id, "left")}>←</button>
+        <button type="button" title="Move to the column on the right" aria-label="Move to the column on the right" disabled={k === cols.length - 1} onClick={() => act(c.id, "right")}>→</button><i />
+        <button type="button" title="Remove from the column" aria-label="Remove from the column" onClick={() => act(c.id, "remove")}><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" aria-hidden><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg></button>
+      </div>}
+      <RenderBlock b={c} /></div>)}
+    <button type="button" data-ui className={`s-col-add ${col.length ? "more" : ""}`} data-col-add={`${id}|${k}`}><span aria-hidden>+</span>{col.length ? "Add to this column" : "Add a component"}</button>
+  </div>)}</div>;
+}
 function AssetImg({ id, alt, className }: { id?: string; alt?: string; className?: string }) {
   const a = useContext(AssetsContext)[id ?? ""];
   const src = a?.data ?? (id ? stockPhoto(id) : ""); return src ? <img src={src} alt={alt ?? a?.alt ?? ""} className={className} /> : <div className={`${className ?? ""} m-noimg`}>No image</div>;

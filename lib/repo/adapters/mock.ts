@@ -38,7 +38,7 @@ function folder(parent: string, name: string, title: string, kids: (p: string) =
 function seedUk(r: string): RepoNode[] {
   return [
     node(`${r}/jcr:content`, "cq:PageContent", { "jcr:title": "HSBC UK", "sling:resourceType": "hsbc/components/site" }),
-    page(r, "home", "Home", "published", "hub"),
+    page(r, "home", "Home", "published", "hub", [makeBlock("mast", { heading: "Home" }), makeBlock("contentmaster"), makeBlock("spotlight"), makeBlock("linktiles"), makeBlock("banner")]),
     folder(r, "banking", "Banking", (p) => [page(p, "current-accounts", "Current accounts", "published", "hub"), folder(p, "savings", "Savings", (q) => [page(q, "cash-isa", "Cash ISA", "approved", "rates", undefined, { "ucp:sentBy": "rachel.hughes", "ucp:sentAt": ago(2) }), page(q, "fixed-rate-bonds", "Fixed rate bonds", "draft", "rates"), page(q, "easy-access", "Easy access saver", "published", "rates", [makeBlock("mast", { heading: "{{product.title}}", intro: "{{product.description}}", cta: "{{product.cta}}", image: "hero-savings" }), makeBlock("facts"), makeBlock("rates"), makeBlock("faq"), makeBlock("disclaimer")], { "ucp:bindings": JSON.stringify({ product: "/content/entities/uk/product/hsbc-savings-account" }) })])]),
     folder(r, "borrowing", "Borrowing", (p) => [
       folder(p, "credit-cards", "Credit cards", (q) => [page(q, "overview", "Credit cards", "published", "hub"),

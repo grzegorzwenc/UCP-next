@@ -1620,3 +1620,28 @@ body.focus .crit-blk::after {
 .s-col .s-facts { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .s-col .s-ltiles { grid-template-columns: 1fr; }
 .site.mobile .s-cols { grid-template-columns: 1fr !important; } /* phones stack the columns, as the live site does */
+
+/* ---- Product spotlight ---- */
+.s-spot-top { display: grid; grid-template-columns: 1.1fr 1fr; gap: 32px; align-items: center; }
+.s-spot-img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.s-spot-hl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 32px; }
+.s-spot-hl > div { display: flex; flex-direction: column; gap: 6px; }
+.s-spot-hl svg { width: 28px; height: 28px; fill: none; stroke: #db0011; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.s-spot-hl b { font-weight: 500; font-size: 17px; }
+.s-spot-hl span { font-size: 14px; color: #555; }
+.s-spot-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 32px; border-top: 1px solid #e5e5e5; padding-top: 24px; }
+.s-spot-cols h3 { font-size: 17px; font-weight: 500; margin-bottom: 10px; }
+.s-spot-cols ul, .s-spot-cols ol { padding-inline-start: 18px; font-size: 14px; display: grid; gap: 6px; }
+.s-spot-cols ul { list-style: disc; } .s-spot-cols ol { list-style: decimal; }
+.s-spot-cols .s-facts { grid-template-columns: 1fr; }
+.site.mobile .s-spot-top, .site.mobile .s-spot-hl, .site.mobile .s-spot-cols { grid-template-columns: 1fr; }
+/* ---- a component inside a Column control can be selected on its own ---- */
+.s-colblk { position: relative; }
+.can-edit .s-colblk:hover { outline: 1px solid var(--brand); outline-offset: 4px; }
+.s-colblk.child-sel { outline: 2px solid var(--brand) !important; outline-offset: 4px; }
+.s-child-bar { position: absolute; left: -6px; top: -40px; z-index: 20; display: flex; align-items: center; gap: 2px; padding: 3px; background: #1d2329; color: #fff; font: 500 12px/1 var(--font-sans); white-space: nowrap; zoom: var(--bld-unzoom, 1); }
+.s-child-bar > b { padding: 0 8px; font-weight: 600; }
+.s-child-bar > button { height: 26px; min-width: 26px; padding: 0 6px; display: inline-grid; place-items: center; color: #fff; background: transparent; border: 0; cursor: pointer; }
+.s-child-bar > button:hover:not(:disabled) { background: rgba(255,255,255,.14); }
+.s-child-bar > button:disabled { opacity: .35; cursor: default; }
+.s-child-bar > i { width: 1px; height: 16px; background: rgba(255,255,255,.25); margin: 0 3px; }
