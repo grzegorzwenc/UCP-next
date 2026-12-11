@@ -64,7 +64,7 @@ export function AssetQuickPublishDialog({ marketId, asset, onClose, onDone }: { 
   return <ModalShell title="Quick publish" subtitle={asset.name} width={480} onClose={onClose}
     footer={<><button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Cancel</button><button type="button" className="btn btn-sm btn-primary" disabled={!note.trim() || busy} onClick={go}>{busy ? "Publishing…" : "Publish now"}</button></>}>
     <p className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink">The approval is skipped. It goes live straight away and is marked in the Audit log.</p>
-    <label className="text-xs font-medium text-ink-2">What changed<textarea rows={3} autoFocus className="bdl-field mt-1 w-full !h-auto py-1.5" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Corrected the rate in the PDF" /></label>
+    <label className="text-xs font-medium text-ink-2">Note<span className="text-brand">&nbsp;*</span><textarea rows={3} autoFocus className="bdl-field mt-1 w-full !h-auto py-1.5" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Corrected the rate in the PDF" /></label>
     <Err err={err} />
   </ModalShell>;
 }
