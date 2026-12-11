@@ -1616,7 +1616,9 @@ function FolderTabs({ tabs, active, onPick, bad, max, onMore, onExpand }: { tabs
   return <div role="tablist" className="flex items-end border-b border-line-2 pt-1">
     {shown.map((t, i) => { const on = i === active; return <button key={t.t} type="button" role="tab" aria-selected={on} onClick={() => onPick(i)}
       className={`relative -mb-px -me-px whitespace-nowrap border border-line-2 ${max ? "flex-auto px-1.5 py-2 text-[12.5px]" : "px-[18px] py-2.5 text-[13px]"} ${on ? "z-[2] bg-surface text-ink font-semibold border-b-surface shadow-[inset_0_2px_0_var(--brand)]" : "z-[1] bg-surface-2 text-ink-2 hover:text-ink"}`}>{t.t}{bad(t) && dot}</button>; })}
-    {rest > 0 && <button type="button" onClick={onMore} title={`${rest} more tab${rest === 1 ? "" : "s"}: open all ${tabs.length} in the large editor`} className="relative z-[1] mb-1 ms-auto inline-flex flex-none items-center gap-1.5 whitespace-nowrap border border-ink bg-ink px-2.5 py-1.5 text-[12.5px] font-medium text-surface hover:bg-ink-2"><span aria-hidden>⤢</span>Show more<span className="rounded-full bg-surface/20 px-1.5 text-[11px]">{rest}</span>{restBad && dot}</button>}
+    {rest > 0 && <button type="button" onClick={onMore} title={`${rest} more tab${rest === 1 ? "" : "s"} · open all ${tabs.length} in the large editor`} aria-label={`Show ${rest} more tab${rest === 1 ? "" : "s"} in the large editor`}
+      className="relative z-[1] mb-1 ms-1 grid size-8 flex-none place-items-center border border-ink bg-ink text-surface hover:bg-ink-2"><MoreHorizontal className="size-4" strokeWidth={2} aria-hidden />
+      <span aria-hidden className={`absolute -right-1.5 -top-1.5 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold leading-4 ring-2 ring-surface ${restBad ? "bg-brand text-white" : "bg-surface-2 text-ink"}`}>{rest}</span></button>}
     {!rest && onExpand && <button type="button" onClick={onExpand} title="Open in the large editor" aria-label="Open in the large editor" className="ms-auto mb-1 grid size-7 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">⤢</button>}
   </div>;
 }
@@ -1660,9 +1662,9 @@ function ConfigForm({ block: selected, index, count, marketId, setProp, entities
       {(f.t === "text" || f.t === "textarea") && <Inherited value={String(v ?? "")} entities={entities} onStop={(text) => setProp(f.k, text)} />}
       {invalid ? <div className="text-xs text-crit mt-1">Required before the page can be sent for review.</div> : f.hint && f.t !== "lines" ? <div className="text-xs text-ink-3 mt-1">{f.hint}</div> : null}</div>; };
   const toFix = tabs.filter(tabBad);
-  /* One row of tabs. When they do not all fit, the row keeps the first ones and ends in "Show more",
-     which opens every tab in the large editor. */
-  const shownTabs = tabs.length > PANEL_TABS ? PANEL_TABS - 1 : PANEL_TABS;
+  /* One row of tabs. When they do not all fit, the row keeps the first three and ends in a "⋯" button
+     (with the number of hidden tabs) that opens every tab in the large editor. */
+  const shownTabs = PANEL_TABS;
   // The intro carries the panel's standard 16px inset; the sections below are flush to the
   // panel and add their own, so Configure lines up with Page settings exactly.
   return <div className="flex flex-col">
