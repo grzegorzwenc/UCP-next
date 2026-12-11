@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ModalShell, Err } from "@/components/models/ModalShell";
 import { ucpApi } from "@/lib/api";
 import { errorText } from "@/lib/api/errors";
+import { FieldLabel } from "@/components/ui/FieldLabel";
 
 type Person = { id: string; name: string; team?: string };
 
@@ -33,10 +34,10 @@ export function QuickPublishDialog({ marketId, path, title, defaultNotify = [], 
 
   return <ModalShell title="Quick publish" subtitle={<><b className="text-ink-2">{title}</b> goes live now and skips the review. It is marked in the Audit log.</>} width={600} onClose={onClose}
     footer={<><button className="btn btn-sm btn-secondary" onClick={onClose}>Cancel</button><button className="btn btn-sm btn-primary" disabled={busy || !note.trim()} onClick={() => void run()}><BoltIcon />{busy ? "Publishing…" : "Publish now"}</button></>}>
-    <label className="block mb-4"><span className="flex items-center text-xs text-ink-2 font-medium mb-1">Note<span className="text-brand">&nbsp;*</span></span>
-      <input className="bdl-field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Fixed a typo in the representative APR" autoFocus onKeyDown={(e) => { if (e.key === "Enter") void run(); }} /></label>
+    <div className="mb-4"><FieldLabel htmlFor="qp-note" req>Note</FieldLabel>
+      <input id="qp-note" className="bdl-field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Fixed a typo in the representative APR" autoFocus onKeyDown={(e) => { if (e.key === "Enter") void run(); }} /></div>
     <div>
-      <label htmlFor="qp-notify" className="flex items-center text-xs text-ink-2 font-medium mb-1">Notify<span className="ms-1 font-normal text-ink-3">(optional)</span></label>
+      <FieldLabel htmlFor="qp-notify" hint="(optional)">Notify</FieldLabel>
       <div className="bdl-field flex !h-auto min-h-10 flex-wrap items-center gap-1.5 !py-1.5" onClick={() => findRef.current?.focus()}>
         {picked.map((id) => <span key={id} className="inline-flex items-center gap-1.5 border border-line-2 bg-surface-2 px-2 py-0.5 text-xs">{name(id)}<button type="button" className="text-ink-3 hover:text-ink" aria-label={`Don't notify ${name(id)}`} onClick={() => setPicked(picked.filter((x) => x !== id))}>✕</button></span>)}
         <input id="qp-notify" ref={findRef} className="min-w-32 flex-1 bg-transparent text-sm outline-none" value={q} placeholder={picked.length ? "Add more…" : "Find a person or team"}

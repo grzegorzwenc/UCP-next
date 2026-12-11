@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ChevronDown, Ellipsis, ShieldCheck, Zap } from "lucide-react";
+import { FieldLabel } from "@/components/ui/FieldLabel";
 import { ApproverPicker, type Approver } from "@/components/ui/ApproverPicker";
 import { ModalShell, Err } from "@/components/models/ModalShell";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
@@ -41,7 +42,7 @@ export function RequestApprovalDialog({ marketId, asset, onClose, onDone }: { ma
     footer={<><button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Cancel</button><button type="button" className="btn btn-sm btn-primary" disabled={!pick || busy} onClick={send}>{busy ? "Sending…" : pick ? `Ask ${pick.name}` : "Ask for approval"}</button></>}>
     <p className="text-sm text-ink-2 mb-3">Choose who approves it. When they do, you are told and you publish it with <b>Publish now</b>.</p>
     <ApproverPicker marketId={marketId} value={pick} onChange={setPick} />
-    <label className="mt-3 block text-xs font-medium text-ink-2">Note <span className="font-normal text-ink-3">(optional)</span><textarea rows={2} className="bdl-field mt-1 w-full !h-auto py-1.5" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What it is for, where it will be used…" /></label>
+    <div className="mt-4"><FieldLabel htmlFor="asset-req-note" hint="(optional)">Note</FieldLabel><textarea id="asset-req-note" rows={2} className="bdl-field w-full !h-auto py-1.5" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What it is for, where it will be used…" /></div>
     <Err err={err} />
   </ModalShell>;
 }
@@ -64,7 +65,7 @@ export function AssetQuickPublishDialog({ marketId, asset, onClose, onDone }: { 
   return <ModalShell title="Quick publish" subtitle={asset.name} width={480} onClose={onClose}
     footer={<><button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Cancel</button><button type="button" className="btn btn-sm btn-primary" disabled={!note.trim() || busy} onClick={go}>{busy ? "Publishing…" : "Publish now"}</button></>}>
     <p className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink">The approval is skipped. It goes live straight away and is marked in the Audit log.</p>
-    <label className="text-xs font-medium text-ink-2">Note<span className="text-brand">&nbsp;*</span><textarea rows={3} autoFocus className="bdl-field mt-1 w-full !h-auto py-1.5" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Corrected the rate in the PDF" /></label>
+    <FieldLabel htmlFor="asset-qp-note" req>Note</FieldLabel><textarea id="asset-qp-note" rows={3} autoFocus className="bdl-field w-full !h-auto py-1.5" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Corrected the rate in the PDF" />
     <Err err={err} />
   </ModalShell>;
 }
@@ -81,9 +82,9 @@ export function AssetUnpublishDialog({ marketId, asset, used, mode, onClose, onD
     {!ask && <p className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink">The approval is skipped. It goes offline straight away and is marked in the Audit log.</p>}
     {live.length ? <div className="mb-3 rounded-md border border-crit/40 bg-crit-soft px-3 py-2 text-xs text-ink"><b className="text-crit">Used on {live.length} live page{live.length === 1 ? "" : "s"}.</b> They will show a broken image or link until it is replaced.
       <ul className="mt-1.5 list-disc ps-4">{live.slice(0, 6).map((p) => <li key={p.path}>{p.title}</li>)}{live.length > 6 && <li>and {live.length - 6} more</li>}</ul></div>
-      : <p className="mb-3 text-sm text-ink-2">No live page uses it.</p>}
-    {ask && <div className="mb-3"><ApproverPicker marketId={marketId} value={pick} onChange={setPick} /></div>}
-    <label className="block text-xs font-medium text-ink-2">Why it goes offline<textarea rows={2} className="bdl-field mt-1 w-full !h-auto py-1.5" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Out-of-date terms" /></label>
+      : <p className="mb-4 text-sm text-ink-2">No live page uses it.</p>}
+    {ask && <div className="mb-4"><ApproverPicker marketId={marketId} value={pick} onChange={setPick} /></div>}
+    <FieldLabel htmlFor="asset-unpub-reason" req>Reason</FieldLabel><textarea id="asset-unpub-reason" rows={2} className="bdl-field w-full !h-auto py-1.5" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Out-of-date terms" />
     <Err err={err} />
   </ModalShell>;
 }

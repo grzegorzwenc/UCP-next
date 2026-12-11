@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ModalShell, Err } from "@/components/models/ModalShell";
 import { Pill } from "@/components/ui/Pill";
 import { ucpApi } from "@/lib/api";
+import { FieldLabel } from "@/components/ui/FieldLabel";
 import { ApproverPicker, type Approver } from "@/components/ui/ApproverPicker";
 import { errorText } from "@/lib/api/errors";
 
@@ -66,20 +67,20 @@ export function UnpublishDialog({ marketId, envName, pages, mayPublish, how: how
     </div>
     {!ask && <p className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink">The approval is skipped. It is marked in the Audit log with your name.</p>}
     {single?.unpublishAt && <p className="text-sm bg-info-soft rounded-md px-3 py-2 mb-3">Goes offline on <b>{fmt(single.unpublishAt)}</b>. Change the date, take it offline now, or cancel.</p>}
-    <div className="mb-3"><p className="text-xs text-ink-3 mb-1.5">{n === pages.length ? "Going offline:" : `${n} of ${pages.length} can be unpublished. The others are skipped:`}</p>
+    <div className="mb-4"><FieldLabel as="div" hint={n === pages.length ? undefined : `${n} of ${pages.length} can be unpublished · the others are skipped`}>Going offline</FieldLabel>
       <ul className="grid gap-1 max-h-[180px] overflow-auto">{pages.map((p) => { const w = why(p); return <li key={p.path} className={`flex items-center gap-2 text-sm border rounded-md px-3 py-1.5 border-line ${w ? "text-ink-3" : "bg-surface-2"}`}><span className="truncate flex-1">{p.title}</span><Pill status={p.status} />{w ? <span className="text-xs text-warn whitespace-nowrap">{w}</span> : <><span className="text-xs text-ink-3" aria-hidden>→</span><span className={`text-xs font-medium rounded-full px-2 py-0.5 ${mode === "date" ? "bg-warn-soft text-warn" : "bg-surface-3 text-ink-2"}`}>{mode === "date" && at && !isNaN(at.getTime()) ? `Offline ${at.toLocaleString("en-GB", { day: "numeric", month: "short" })} · ${pad(at.getHours())}:${pad(at.getMinutes())}` : "Unpublished"}</span></>}</li>; })}</ul></div>
     {links === null ? <div className="h-10 rounded-md bg-surface-2 animate-pulse mb-3" aria-label="Checking links to this page" />
       : links.length > 0 && <div className="mb-3 rounded-md bg-crit-soft text-crit text-sm px-3 py-2"><b>Still linked from {links.length} page{links.length === 1 ? "" : "s"}</b> ({linkTotal} link{linkTotal === 1 ? "" : "s"}). Those links will show “page not found” until you change them. <button type="button" className="underline" onClick={() => setShowLinks((v) => !v)}>{showLinks ? "Hide them" : "Show them"}</button>
         {showLinks && <ul className="mt-1.5 grid gap-0.5 text-xs">{links.map((l) => <li key={l.path}>{l.title} · {l.count} link{l.count === 1 ? "" : "s"}</li>)}</ul>}</div>}
-    <div role="radiogroup" aria-label="When" className="grid gap-2 mb-4">
+    <FieldLabel as="div">When</FieldLabel><div role="radiogroup" aria-label="When" className="grid gap-2 mb-4">
       <label className={`flex items-start gap-2.5 px-3 py-2.5 rounded-lg border cursor-pointer ${mode === "now" ? "border-brand bg-brand-soft" : "border-line hover:bg-surface-2"}`}><input type="radio" name="unpub-when" className="mt-1 accent-[var(--brand)]" checked={mode === "now"} onChange={() => setMode("now")} /><span><b className="block text-sm">{ask ? "As soon as it is approved" : "Straight away"}</b><small className="text-ink-3 text-xs">{ask ? "Offline for customers the moment they approve." : "Offline for customers straight away."}</small></span></label>
       <label className={`flex items-start gap-2.5 px-3 py-2.5 rounded-lg border cursor-pointer ${mode === "date" ? "border-brand bg-brand-soft" : "border-line hover:bg-surface-2"}`}><input type="radio" name="unpub-when" className="mt-1 accent-[var(--brand)]" checked={mode === "date"} onChange={() => setMode("date")} /><span className="flex-1 min-w-0"><b className="block text-sm">On a date</b><small className="text-ink-3 text-xs">Goes offline at the time you pick, e.g. when an offer ends.</small>
         {mode === "date" && <span className="block mt-2"><input type="datetime-local" className="border border-line-2 rounded-md px-2.5 py-1.5 text-sm bg-surface" value={when} min={toLocalInput(new Date(openedAt))} onChange={(e) => setWhen(e.target.value)} aria-invalid={!!whenErr} aria-label="Unpublish date and time" />
           <small className="block text-xs mt-1">{whenErr ? <span className="text-crit">{whenErr}</span> : <span className="text-ink-4">Until then the page stays live · your time zone ({tz})</span>}</small></span>}</span></label>
     </div>
-    <label className="block mb-3"><span className="flex items-center text-xs text-ink-2 font-medium mb-1">Reason<span className="text-brand">&nbsp;*</span></span><textarea className="bdl-field" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Offer ended 30 November" /><small className="block text-xs text-ink-3 mt-1">Saved in the Audit log with your name.</small></label>
-    {ask && n > 0 && <div className="mb-1"><ApproverPicker marketId={marketId} value={pick} onChange={setPick} /></div>}
-    {!ask && n > 0 && <label className="block"><span className="block text-xs text-ink-2 font-medium mb-1">Type <b className="text-ink">{want}</b> to confirm<span className="text-brand">&nbsp;*</span></span><input className="bdl-field" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={want} autoComplete="off" /></label>}
+    <div className="mb-4"><FieldLabel htmlFor="unpub-reason" req>Reason</FieldLabel><textarea id="unpub-reason" className="bdl-field" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Offer ended 30 November" /><small className="block text-xs text-ink-3 mt-1">Saved in the Audit log with your name.</small></div>
+    {ask && n > 0 && <div className="mb-2"><ApproverPicker marketId={marketId} value={pick} onChange={setPick} /></div>}
+    {!ask && n > 0 && <div><FieldLabel htmlFor="unpub-confirm" req>Type “{want}” to confirm</FieldLabel><input id="unpub-confirm" className="bdl-field" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={want} autoComplete="off" /></div>}
     <Err err={err} />
   </ModalShell>;
 }
