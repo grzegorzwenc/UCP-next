@@ -29,8 +29,8 @@ export const BLOCKS: BlockDef[] = [
   { type: "banner", group: "Layout", name: "Call-to-action banner", desc: "Dark or light strip with one button",
     fields: [{ k: "heading", l: "Heading", t: "text", req: true }, { k: "text", l: "Text", t: "text" }, { k: "cta", l: "Button label", t: "text" }, { k: "link", l: "Button link", t: "text", mono: true }, { k: "style", l: "Style", t: "select", o: ["dark", "light"] }],
     defaults: { heading: "Ready to get started?", text: "It takes about five minutes to apply online.", cta: "Apply now", link: "#", style: "dark" } },
-  { type: "columns", group: "Layout", name: "Columns", desc: "Two or three columns side by side; each column holds components",
-    fields: [{ k: "split", l: "Split", t: "select", o: ["Equal", "Wide left", "Wide right"], hint: "Wide left / right apply to two columns" }],
+  { type: "columns", group: "Layout", name: "Column control", desc: "Columns side by side: choose the layout, then add components into each column",
+    fields: [], // the layout picker in Configure sets `n` and `split`
     defaults: { n: 2, split: "Equal" } },
   { type: "text", group: "Content", name: "Rich text", desc: "Heading and paragraphs",
     fields: [{ k: "heading", l: "Heading", t: "text" }, { k: "body", l: "Body", t: "textarea", rich: true, hint: "Enter starts a new paragraph. Use the toolbar for bold, links and lists." }],
@@ -116,19 +116,31 @@ export const BLOCK_BY_TYPE: Record<string, BlockDef> = Object.fromEntries(BLOCKS
 export const GROUPS = [...new Set(BLOCKS.map((b) => b.group))];
 
 /* ---------------- columns: a container block whose columns hold blocks ---------------- */
-/** The most columns a container can have. Tabs and accordions are not offered: a page section is 1, 2 or 3 columns. */
-export const MAX_COLUMNS = 3;
+/** The most columns a Column control can have. Without one, a component takes the whole width of the section. */
+export const MAX_COLUMNS = 4;
+/** The layouts a Column control offers, as they appear in its Configure panel. */
+export const COLUMN_LAYOUTS: { n: number; split: string; label: string; tpl: string }[] = [
+  { n: 2, split: "Equal", label: "2 columns", tpl: "1fr 1fr" },
+  { n: 2, split: "Wide left", label: "Wide left", tpl: "2fr 1fr" },
+  { n: 2, split: "Wide right", label: "Wide right", tpl: "1fr 2fr" },
+  { n: 3, split: "Equal", label: "3 columns", tpl: "1fr 1fr 1fr" },
+  { n: 4, split: "Equal", label: "4 columns", tpl: "1fr 1fr 1fr 1fr" },
+];
+/** The grid template for a Column control (the split only applies to two columns). */
+export const columnsTemplate = (n: number, split: unknown) => COLUMN_LAYOUTS.find((l) => l.n === n && (n !== 2 || l.split === (split || "Equal")))?.tpl ?? `repeat(${n}, 1fr)`;
 /** Components that fit inside a column (narrow-safe). Full-width ones (masthead, product tiles, banners, forms) stay on the page. */
 export const COLUMN_TYPES = ["contentmaster", "linktiles", "text", "facts", "rates", "disclaimer"];
 /** A container's columns; missing or short arrays are padded so the column count always matches `n`. */
-export const columnsOf = (b: Block): Block[][] => { const n = Math.min(MAX_COLUMNS, Math.max(2, Number(b.props.n) || 2)); const c = Array.isArray(b.props.cols) ? (b.props.cols as Block[][]) : []; return Array.from({ length: n }, (_, i) => (Array.isArray(c[i]) ? c[i] : [])); };
+export const columnsOf = (b: Block): Block[][] => { const n = Math.min(MAX_COLUMNS, Math.max(2, Number(b.props.n) || 2)); const c = Array.isArray(b.props.cols) ? (b.props.cols as Block[][]) : [];
+  // fewer columns than before: what was in the dropped columns moves into the last one, nothing is lost
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? c.slice(i).flatMap((x) => (Array.isArray(x) ? x : [])) : Array.isArray(c[i]) ? c[i] : [])); };
 /** Every block on the page, including those inside columns. */
 export const flatBlocks = (bs: Block[]): Block[] => bs.flatMap((b) => (b.type === "columns" ? [b, ...columnsOf(b).flat()] : [b]));
 /** Find a block anywhere on the page, including inside columns. */
 export const findDeep = (bs: Block[], id: string): Block | undefined => flatBlocks(bs).find((b) => b.id === id);
 /** Replace one block anywhere on the page (top level or inside a column). */
 export const mapDeep = (bs: Block[], id: string, fn: (b: Block) => Block): Block[] => bs.map((b) => (b.id === id ? fn(b) : b.type === "columns" ? { ...b, props: { ...b.props, cols: columnsOf(b).map((col) => mapDeep(col, id, fn)) } } : b));
-/** A new columns container with `first` (if any) in the first column and the others empty. */
+/** A new Column control with `first` (if any) in the first column and the others empty. */
 export const makeColumns = (n: number, first?: Block): Block => makeBlock("columns", { n, cols: Array.from({ length: n }, (_, i) => (i === 0 && first ? [first] : [])) });
 
 export const uid = () => Math.random().toString(36).slice(2, 9);

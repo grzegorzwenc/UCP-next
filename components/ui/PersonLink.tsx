@@ -34,8 +34,8 @@ export function PersonLink({ id, name, avatar = true, className = "" }: { id: st
   return (
     <Popover open={open} onOpenChange={(o, ev) => { if (!o && ev?.reason === "trigger-press") return; /* a click on a card opened by hover keeps it open */ setOpen(o); }}>
       <PopoverTrigger openOnHover delay={350}
-        render={<button type="button" onClick={(e) => e.stopPropagation()} className={`inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 text-start hover:underline focus-visible:underline focus-visible:outline-none ${className}`} aria-label={`About ${label}`} />}>
-        {avatar && <Avatar name={label} size={16} />}<span className="truncate">{label}</span>
+        render={<button type="button" onClick={(e) => e.stopPropagation()} className={`inline-flex max-w-full min-w-0 cursor-pointer items-start gap-1.5 text-start hover:underline focus-visible:underline focus-visible:outline-none ${className}`} aria-label={`About ${label}`} />}>
+        {avatar && <span className="shrink-0 leading-none"><Avatar name={label} size={16} /></span>}<span className="min-w-0 break-words">{label}</span>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 gap-0 rounded-none p-0" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-line px-4 py-3">

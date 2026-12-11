@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import type { Block, PageView, PageStatus } from "@/lib/api/types";
 import { repoApi, ucpApi, ApiError } from "@/lib/api";
 import { blocksToComponents, componentsToBlocks } from "@/lib/repo/mapping";
-import { type Field, BLOCK_BY_TYPE, makeBlock, lines, joinLines, missingRequired, findDeep, mapDeep, makeColumns, columnsOf, TEMPLATES, channelOf, groupsFor, isMessagingPath, emailRegion, arrangeEmail, MESSAGING_FOLDER, isFormTemplate, isFormsPath, FORMS_FOLDER } from "@/lib/blocks/registry";
+import { type Field, BLOCK_BY_TYPE, makeBlock, lines, joinLines, missingRequired, findDeep, mapDeep, makeColumns, columnsOf, COLUMN_LAYOUTS, TEMPLATES, channelOf, groupsFor, isMessagingPath, emailRegion, arrangeEmail, MESSAGING_FOLDER, isFormTemplate, isFormsPath, FORMS_FOLDER } from "@/lib/blocks/registry";
 import { FormSettings } from "./panels/FormSettings";
 import { FormFlowPanel, FormNav, FormPageSwitch, FormProgress, RuleChips, SubmitPageView, hiddenOnView, viewOfBlock } from "./panels/FormFlow";
 import { RuleList, useFormFlow, type FormView } from "@/components/forms/rules";
@@ -352,12 +352,12 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
      Website pages only: e-mails, messages and forms keep their fixed structure. */
   const [addHere, setAddHere] = useState<AddHereTarget | null>(null);
   const canAddHere = canEdit && !locked && !preview && !focus && !channel && !isForm && !reviewMode;
-  const pickHere = (type: string, n: number) => { const t = addHere; setAddHere(null); if (!t) return;
+  const pickHere = (type: string) => { const t = addHere; setAddHere(null); if (!t) return;
     if ("col" in t) { const nb = makeBlock(type); mutate((b) => mapDeep(b, t.col.id, (c) => ({ ...c, props: { ...c.props, cols: columnsOf(c).map((col, k) => (k === t.col.k ? [...col, nb] : col)) } }))); select(t.col.id); say(`${BLOCK_BY_TYPE[type].name} added to the ${t.col.label.toLowerCase()}`); return; }
-    if (n === 1) { add(type, t.at); return; }
-    const nb = makeColumns(n, makeBlock(type)); mutate((b) => { const c = b.slice(); c.splice(t.at, 0, nb); return c; }); select(nb.id); revealBlock(nb.id);
-    say(`${n} columns added · ${BLOCK_BY_TYPE[type].name} is in the first column`); };
-  const COL_LABEL = [["Left column", "Right column"], ["Left column", "Middle column", "Right column"]];
+    if (type !== "columns") { add(type, t.at); return; }
+    const nb = makeColumns(2); mutate((b) => { const c = b.slice(); c.splice(t.at, 0, nb); return c; }); select(nb.id); revealBlock(nb.id);
+    say("Column control added · choose its layout on the right, then add components into each column"); };
+  const COL_LABEL = [["Left column", "Right column"], ["Left column", "Middle column", "Right column"], ["First column", "Second column", "Third column", "Fourth column"]];
   const openColAdd = (btn: HTMLElement) => { const [id, k] = (btn.dataset.colAdd ?? "").split("|"); const c = findDeep(blocksRef.current, id); if (!c) return; const n = columnsOf(c).length;
     setAddHere({ col: { id, k: Number(k), label: COL_LABEL[n - 2]?.[Number(k)] ?? `Column ${Number(k) + 1}` }, rect: btn.getBoundingClientRect() }); };
   const gap = (at: number) => canAddHere && !patternMode && <div data-ui className={`add-gap ${addHere && "at" in addHere && addHere.at === at ? "open" : ""}`}><button type="button" aria-label="Add a component here" onClick={(e) => { e.stopPropagation(); setAddHere({ at, rect: e.currentTarget.querySelector("span")!.getBoundingClientRect() }); }}><span><i aria-hidden>+</i>Add here</span></button></div>;
@@ -1068,8 +1068,8 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
               {/* the save state moved beside the width switch; the stage is on the status bar below */}
               {inAuthor && assignee && <span className="hidden sm:contents"><AssigneeChip name={assigneeName} admin={isAdmin} marketId={marketId} pagePath={page.path} meId={user.id} onReassigned={(r) => { setAssignee(r.assignee); say(`Reassigned to ${r.assigneeName}`); router.refresh(); }} /></span>}
             </div>
-            {inAuthor && !mayApproveSelf && <span className="hidden sm:inline text-xs text-ink-3 whitespace-nowrap pr-1">{status === "inreview" ? `${assigneeName ? assigneeName.split(" ")[0] : "The reviewer"} is reviewing it` : assigneeName ? `Waiting for ${assigneeName.split(" ")[0]} to start` : "Waiting for a reviewer"}{canEdit && <> · <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => setRemind(new Date().getTime())}>Remind</button></>}</span>}
-            {status === "bizreview" && !mayBizSelf && <span className="hidden sm:inline text-xs text-ink-3 whitespace-nowrap pr-1">{bizName ? `Waiting for ${bizName.split(" ")[0]} to sign off` : bizGroups.length ? `Shared with ${bizGroups.join(", ")}` : "Waiting for a business reviewer"}{canEdit && bizAssigned && <> · <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => setRemind(new Date().getTime())}>Remind</button></>}{isAdmin && bizAssigned && <> · <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => setShare(true)}>Share link</button></>}</span>}
+            {inAuthor && !mayApproveSelf && <span className="hidden sm:inline text-xs text-ink-3 whitespace-nowrap pr-1">{status === "inreview" ? `${assigneeName ? assigneeName.split(" ")[0] : "The reviewer"} is reviewing it` : assigneeName ? `Waiting for ${assigneeName.split(" ")[0]} to start` : "Waiting for a reviewer"}</span>}
+            {status === "bizreview" && !mayBizSelf && <span className="hidden sm:inline text-xs text-ink-3 whitespace-nowrap pr-1">{bizName ? `Waiting for ${bizName.split(" ")[0]} to sign off` : bizGroups.length ? `Shared with ${bizGroups.join(", ")}` : "Waiting for a business reviewer"}{canEdit && bizAssigned && <button type="button" className={INLINE_BTN} onClick={() => setRemind(new Date().getTime())}>Remind</button>}{isAdmin && bizAssigned && <button type="button" className={INLINE_BTN} onClick={() => setShare(true)}>Share link</button>}</span>}
             {status === "reviewed" && !maySendBiz && <span className="hidden sm:inline text-xs text-ink-3 whitespace-nowrap pr-1">Waiting for the author to send it to the business review</span>}
           {(status === "approved" || status === "scheduled") && !mayStatus("published") && <span className="hidden sm:inline text-xs text-ink-3 whitespace-nowrap pr-1">Waiting for a publisher</span>}
           </div>
@@ -1598,6 +1598,8 @@ function Inherited({ value, entities, onStop }: { value: string; entities: Resol
 const CTA_KEYS = ["cta", "link", "dismiss", "actions"];
 const IMAGE_KEYS = ["image", "alt"];
 const NOTE_KEYS = ["note"];
+/** A small outlined button that sits in a line of status text: findable without competing with the main action. */
+const INLINE_BTN = "ms-2 inline-flex h-6 items-center border border-ink-3 bg-surface px-2 text-xs font-medium text-ink hover:border-ink hover:bg-surface-2";
 const SETTING_KEYS = ["style", "split", "placement", "trigger", "shown"];
 type FieldTab = { t: string; fields: Field[] };
 function contentTabs(fields: Field[]): FieldTab[] {
@@ -1616,6 +1618,25 @@ function FolderTabs({ tabs, active, onPick, bad, max, onMore, onExpand }: { tabs
       className={`relative -mb-px -me-px whitespace-nowrap border border-line-2 ${max ? "flex-auto px-1.5 py-2 text-[12.5px]" : "px-[18px] py-2.5 text-[13px]"} ${on ? "z-[2] bg-surface text-ink font-semibold border-b-surface shadow-[inset_0_2px_0_var(--brand)]" : "z-[1] bg-surface-2 text-ink-2 hover:text-ink"}`}>{t.t}{bad(t) && dot}</button>; })}
     {rest > 0 && <button type="button" onClick={onMore} title={`Open all ${tabs.length} tabs in the large editor`} className="relative z-[1] -mb-px ms-1 inline-flex items-center gap-1.5 whitespace-nowrap border border-b-0 border-dashed border-ink-3 bg-surface px-2.5 py-2 text-[12.5px] text-ink">+{rest} more{restBad && dot}<span aria-hidden>⤢</span></button>}
     {!rest && onExpand && <button type="button" onClick={onExpand} title="Open in the large editor" aria-label="Open in the large editor" className="ms-auto mb-1 grid size-7 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">⤢</button>}
+  </div>;
+}
+/** Column control: pick the layout, see what each column holds. Components go in from each column's "+ Add" on the page. */
+function ColumnLayoutPicker({ block, setProp, canEdit }: { block: Block; setProp: (k: string, v: unknown) => void; canEdit: boolean }) {
+  const cols = columnsOf(block); const n = cols.length; const split = String(block.props.split || "Equal");
+  const choose = (l: (typeof COLUMN_LAYOUTS)[number]) => { setProp("n", l.n); setProp("split", l.split); };
+  return <div className="px-4 pb-4">
+    <div className="mb-1.5 text-xs font-medium text-ink-2">Layout</div>
+    <div role="radiogroup" aria-label="Column layout" className="grid grid-cols-3 gap-2">
+      {COLUMN_LAYOUTS.map((l) => { const on = l.n === n && (n !== 2 || l.split === split); return (
+        <button key={l.label} type="button" role="radio" aria-checked={on} disabled={!canEdit} onClick={() => choose(l)}
+          className={`flex flex-col items-center gap-1.5 px-1 pb-2 pt-2.5 disabled:opacity-60 ${on ? "border-2 border-brand bg-surface-2" : "border border-line-2 bg-surface hover:border-ink-3"}`}>
+          <span aria-hidden className={`grid h-[30px] w-14 gap-[3px] border-[1.5px] bg-white p-[3px] ${on ? "border-brand" : "border-ink-3"}`} style={{ gridTemplateColumns: l.tpl }}>{Array.from({ length: l.n }, (_, j) => <span key={j} className={on ? "bg-brand/85" : "bg-line-2"} />)}</span>
+          <span className={`text-[12px] text-ink ${on ? "font-semibold" : ""}`}>{l.label}</span>
+        </button>); })}
+    </div>
+    <div className="mt-4 mb-1.5 text-xs font-medium text-ink-2">In the columns</div>
+    <ol className="grid gap-1 text-xs">{cols.map((c, k) => <li key={k} className="flex gap-2 border border-line bg-surface-2 px-2.5 py-1.5"><b className="shrink-0 font-medium">Column {k + 1}</b><span className="min-w-0 text-ink-3">{c.length ? c.map((x) => BLOCK_BY_TYPE[x.type]?.name ?? x.type).join(", ") : "Empty"}</span></li>)}</ol>
+    <p className="mt-2 text-xs text-ink-3">Add components with “+ Add” inside each column on the page. With fewer columns, components from the removed ones move into the last column.</p>
   </div>;
 }
 function ConfigForm({ block: selected, index, count, marketId, setProp, entities, canEdit, onFieldFocus, onChoose, after }: { after?: React.ReactNode; block: Block; index: number; count: number; marketId: string; setProp: (k: string, v: unknown) => void; entities: ResolvedEntities; canEdit: boolean; onFieldFocus: FieldFocus; onChoose: (k: string, l: string) => void }) {
@@ -1642,10 +1663,12 @@ function ConfigForm({ block: selected, index, count, marketId, setProp, entities
   // The intro carries the panel's standard 16px inset; the sections below are flush to the
   // panel and add their own, so Configure lines up with Page settings exactly.
   return <div className="flex flex-col">
-    <div className="px-4 py-3"><b className="text-sm">{def.name}</b><div className="text-xs text-ink-3">{def.desc}</div></div>
+    <div className="flex items-start gap-3 px-4 py-3"><div className="min-w-0 flex-1"><b className="text-sm">{def.name}</b><div className="text-xs text-ink-3">{def.desc}</div></div>
+      {tabs.length > 1 && <button type="button" onClick={() => setBig(true)} title="Edit every tab of this component in a large window" className="btn btn-sm btn-secondary shrink-0 whitespace-nowrap"><span aria-hidden>⤢</span>Open editor</button>}</div>
     {tabs.length > 1
-      ? <div className="px-3.5 pb-4"><FolderTabs tabs={tabs} active={Math.min(active, PANEL_TABS - 1)} onPick={pick} bad={tabBad} max={PANEL_TABS} onMore={() => { pick(PANEL_TABS); setBig(true); }} onExpand={() => setBig(true)} />
+      ? <div className="px-3.5 pb-4"><FolderTabs tabs={tabs} active={Math.min(active, PANEL_TABS - 1)} onPick={pick} bad={tabBad} max={PANEL_TABS} onMore={() => { pick(PANEL_TABS); setBig(true); }} />
           <div role="tabpanel" className="flex flex-col gap-3 border border-t-0 border-line-2 bg-surface p-3">{tabs[Math.min(active, PANEL_TABS - 1)].fields.map(fieldUi)}</div></div>
+      : selected.type === "columns" ? <ColumnLayoutPicker block={selected} setProp={setProp} canEdit={canEdit} />
       : <Section t="Content">{fields.filter((f) => !SETTING_KEYS.includes(f.k)).map(fieldUi)}</Section>}
     {after}
     {tabs.length > 1 && <div className="px-4 pt-1 pb-1.5 text-[11px] uppercase tracking-[.06em] text-ink-3">Component settings</div>}

@@ -599,8 +599,8 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
                     <th className="hidden h-11 w-24 border-b border-line-2 px-4 @4xl:table-cell"><SortHeader id="language" label="Language" sort={sort} onSort={setSort} /></th>
                     <th className="h-11 w-32 border-b border-line-2 px-4"><SortHeader id="status" label="Status" sort={sort} onSort={setSort} /></th>
                     <th className="hidden h-11 w-32 border-b border-line-2 px-4 @5xl:table-cell"><SortHeader id="template" label="Template" sort={sort} onSort={setSort} /></th>
-                    <th className="hidden h-11 w-40 border-b border-line-2 px-4 whitespace-nowrap @2xl:table-cell"><SortHeader id="publishedAt" label="Published on" sort={sort} onSort={setSort} /></th>
-                    <th className="hidden h-11 w-40 border-b border-line-2 px-4 whitespace-nowrap @2xl:table-cell"><SortHeader id="updatedAt" label="Updated on" sort={sort} onSort={setSort} /></th>
+                    <th className="hidden h-11 w-48 border-b border-line-2 px-4 whitespace-nowrap @2xl:table-cell"><SortHeader id="publishedAt" label="Published on" sort={sort} onSort={setSort} /></th>
+                    <th className="hidden h-11 w-48 border-b border-line-2 px-4 whitespace-nowrap @2xl:table-cell"><SortHeader id="updatedAt" label="Updated on" sort={sort} onSort={setSort} /></th>
                     <th className="h-11 w-12 border-b border-line-2" />
                   </tr>
                 </thead>

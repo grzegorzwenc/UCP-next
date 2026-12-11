@@ -228,8 +228,8 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                 <th className="h-11 w-24 border-b border-line-2 px-4 col-size"><SortHeader id="size" label="Size" sort={sort} onSort={setSort} /></th>
                 <th className="h-11 w-28 border-b border-line-2 px-4"><SortHeader id="status" label="Status" sort={sort} onSort={setSort} /></th>
                 <th className="h-11 w-32 border-b border-line-2 px-4 col-used"><SortHeader id="used" label="Used on" sort={sort} onSort={setSort} /></th>
-                <th className="h-11 w-40 border-b border-line-2 px-4 whitespace-nowrap"><SortHeader id="publishedAt" label="Published on" sort={sort} onSort={setSort} /></th>
-                <th className="h-11 w-40 border-b border-line-2 px-4 whitespace-nowrap"><SortHeader id="updatedAt" label="Updated on" sort={sort} onSort={setSort} /></th>
+                <th className="h-11 w-44 border-b border-line-2 px-4 whitespace-nowrap"><SortHeader id="publishedAt" label="Published on" sort={sort} onSort={setSort} /></th>
+                <th className="h-11 w-44 border-b border-line-2 px-4 whitespace-nowrap"><SortHeader id="updatedAt" label="Updated on" sort={sort} onSort={setSort} /></th>
                 <th className="h-11 w-36 border-b border-line-2 px-4"><SortHeader id="a11y" label="Accessibility" sort={sort} onSort={setSort} /></th></tr></thead>
               <tbody>{list.length ? shown.map((x) => { const on = x.id === a?.id; const n = usedOn(x.id).length; const gaps = noAlt.includes(x.id) ? a11yGaps(x, locales[0]) : [];
                 const a11y = gaps.length

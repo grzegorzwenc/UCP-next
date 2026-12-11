@@ -73,16 +73,7 @@ export function PanelHeader({ title, tabs, float, onClose, side, canDetach = tru
 }
 
 /** Width of the slim bar a collapsed panel leaves behind. */
-export const RAIL_W = 48;
-
-/**
- * Rail buttons across both bars: 40px target, 20px glyph at 1.6 stroke.
- *
- * The weight is deliberate. A 24px glyph at 1.7 looked heavy-handed beside the 14px icons in
- * the docked panel's rows — at rail size a thick stroke reads as a different, louder icon set
- * rather than the same one repeated, so the two sides stopped looking related.
- */
-const railBtn = "grid size-10 cursor-pointer place-items-center rounded-lg text-ink-3 transition-[color,background-color,transform] duration-150 ease-out hover:bg-surface-3 hover:text-ink active:scale-[0.97]";
+export const RAIL_W = 72;
 
 /**
  * The panel container. Its WIDTH animates; the body inside is clipped by `overflow: hidden`.
@@ -126,24 +117,33 @@ export function CollapsedRail({ side, label, onOpen, show, items = [] }: {
   onOpen: () => void;
   show: boolean;
   /** The panel's tabs, repeated on the bar so a collapsed panel can be reopened straight onto one. */
-  items?: { key: string; label: string; path: string; active?: boolean; onClick: () => void }[];
+  items?: { key: string; label: string; path: string; active?: boolean; badge?: number; onClick: () => void }[];
 }) {
+  /* Icons alone did not say that a whole panel was folded away here, so each one now carries its
+     name, and the top control is a labelled "Open" button rather than a bare glyph. */
   return (
     <div aria-hidden={!show} inert={!show || undefined} data-on={show} style={{ width: RAIL_W }}
-      className="bld-panel-rail bg-surface py-2.5" role="toolbar" aria-orientation="vertical" aria-label={label}>
-      <button type="button" onClick={onOpen} title={label} aria-label={label} className={railBtn}>
-        {side === "left" ? <PanelLeftOpen className="size-5" strokeWidth={1.5} aria-hidden /> : <PanelRightOpen className="size-5" strokeWidth={1.5} aria-hidden />}
+      className={`bld-panel-rail bg-surface py-2.5 gap-1`} role="toolbar" aria-orientation="vertical" aria-label={label}>
+      <button type="button" onClick={onOpen} title={label} aria-label={label}
+        className="mb-1 flex w-[60px] cursor-pointer flex-col items-center gap-0.5 rounded-md border border-ink-3 bg-surface py-1.5 text-[11px] font-semibold text-ink transition-colors duration-150 hover:border-ink hover:bg-surface-2 active:scale-[0.97]">
+        {side === "left" ? <PanelLeftOpen className="size-[18px]" strokeWidth={1.7} aria-hidden /> : <PanelRightOpen className="size-[18px]" strokeWidth={1.7} aria-hidden />}
+        Open
       </button>
-      {items.length > 0 && <span className="my-1 h-px w-5 bg-line" aria-hidden />}
       {items.map((it) => (
-        <button key={it.key} type="button" onClick={it.onClick} title={it.label} aria-label={it.label} aria-pressed={it.active}
-          className={`${railBtn} ${it.active ? "text-brand" : ""}`}>
-          <svg viewBox="0 0 24 24" aria-hidden className="size-5 fill-none stroke-current" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d={it.path} /></svg>
+        <button key={it.key} type="button" onClick={it.onClick} title={it.label} aria-label={it.badge ? `${it.label}, ${it.badge}` : it.label} aria-pressed={it.active}
+          className={`relative flex w-[64px] cursor-pointer flex-col items-center gap-1 rounded-md px-0.5 py-1.5 text-[10.5px] leading-tight transition-colors duration-150 hover:bg-surface-3 hover:text-ink ${it.active ? "text-brand" : "text-ink-2"}`}>
+          <span className="relative inline-flex">
+            <svg viewBox="0 0 24 24" aria-hidden className="size-5 fill-none stroke-current" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d={it.path} /></svg>
+            {!!it.badge && it.badge > 0 && <span aria-hidden className="absolute -right-1 -top-0.5 size-2 rounded-full bg-brand ring-2 ring-surface" />}
+          </span>
+          <span className="max-w-full text-center">{railShort(it.label)}</span>
         </button>
       ))}
     </div>
   );
 }
+/** One-word names for the slim bar: the full name stays in the tooltip and for screen readers. */
+const railShort = (l: string) => ({ "Add a component": "Add", "Design patterns": "Patterns", "Component settings": "Component", "AI assistant": "AI", "Page insights": "Insights" } as Record<string, string>)[l] ?? l.replace(/ settings$/, "");
 
 /**
  * The right panel's tabs, as icons across the top of the panel itself.

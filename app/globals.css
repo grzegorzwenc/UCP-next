@@ -1588,7 +1588,7 @@ body.focus .crit-blk::after {
   }
 }
 
-/* ---- Columns container (1–3 columns) and the "Add here" line between components ---- */
+/* ---- Column control (2–4 columns) and the "Add here" line between components ---- */
 .s-cols { display: grid; gap: 28px; align-items: start; }
 .s-col { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .s-colblk { min-width: 0; }
@@ -1598,7 +1598,10 @@ body.focus .crit-blk::after {
   display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 120px; width: 100%;
   border: 1.5px dashed var(--line-2); color: var(--ink-2); font: 500 14px/1 var(--font-sans); background: transparent; cursor: pointer;
 }
+.can-edit .s-col-add.more { min-height: 40px; font-size: 13px; color: var(--ink-3); border-color: var(--line); }
 .can-edit .s-col-add:hover { border-color: var(--brand); color: var(--brand); }
+/* while building, each column of a Column control is outlined so it reads as a place to drop components */
+.can-edit .s-cols > .s-col { outline: 1px dashed var(--line-2); outline-offset: 8px; }
 .can-edit .s-col-add span { font-size: 18px; line-height: 1; }
 .add-gap { position: relative; height: 0; z-index: 15; }
 .add-gap > button {

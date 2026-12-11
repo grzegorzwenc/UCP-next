@@ -73,7 +73,7 @@ export function ReviewChainDialog({ marketId, path, title, start, onClose, onSen
         </li>); })}</ol>}
 
     <div className="mt-4">{noteOpen ? <label className="block"><span className="block text-xs text-ink-2 font-medium mb-1">Note for the reviewers</span><textarea className="bdl-field" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should they look at?" autoFocus /></label>
-      : <button type="button" className="text-xs text-ink-2 underline" onClick={() => setNoteOpen(true)}>+ Add a note for the reviewers</button>}</div>
+      : <button type="button" className="btn btn-sm btn-secondary" onClick={() => setNoteOpen(true)}>+ Add a note for the reviewers</button>}</div>
     <Err err={err} />
   </ModalShell>;
 }
