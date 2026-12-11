@@ -341,7 +341,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                   {a.uploaded && <><dt>Uploaded</dt><dd>{when(a.uploaded)}</dd></>}
                   {a.status === "published" && a.publishedBy && <><dt>Published by</dt><dd><PersonLink id={a.publishedBy} name={who(a.publishedBy)} /></dd></>}
                   {a.status === "published" && a.publishedAt && <><dt>Published on</dt><dd>{ukDateTime(a.publishedAt)}</dd></>}
-                  {a.updatedAt && <><dt>Updated on</dt><dd className="flex items-center gap-1">{ukDateTime(a.updatedAt)}{a.updatedBy && <> · <PersonLink id={a.updatedBy} name={who(a.updatedBy)} /></>}</dd></>}
+                  {a.updatedAt && <>{a.updatedBy && <><dt>Updated by</dt><dd><PersonLink id={a.updatedBy} name={who(a.updatedBy)} /></dd></>}<dt>Updated on</dt><dd>{ukDateTime(a.updatedAt)}</dd></>}
                 </dl>
                 {!!used.length && <p className="flex items-start gap-2 border-t border-line bg-surface-2/40 px-5 py-3 text-xs text-ink-3">
                   <Lock className="mt-0.5 size-3.5 flex-none" aria-hidden />Used on {used.length} page{used.length === 1 ? "" : "s"}, so it cannot be deleted.</p>}
@@ -378,7 +378,7 @@ export function AssetLibrary({ marketId, envId, marketName, root, assets, folder
                 <dt>Status</dt><dd>{a.status === "published" && a.approval?.state === "waiting" && a.approval.kind === "unpublish" ? <>Live · waiting for approval to go offline</> : a.status === "published" ? <>Published{a.publishedAt ? ` ${when(a.publishedAt)}` : ""}{a.publishedBy ? ` by ${who(a.publishedBy)}` : ""}</> : a.archived ? "Archived" : a.approval?.state === "waiting" ? "Waiting for approval" : "Not published"}</dd>
                 {a.uploadedBy && <><dt>Uploaded by</dt><dd><PersonLink id={a.uploadedBy} name={who(a.uploadedBy)} /></dd></>}
                 {a.uploaded && <><dt>Uploaded</dt><dd>{when(a.uploaded)}</dd></>}
-                {a.updatedAt && <><dt>Updated on</dt><dd className="flex items-center gap-1">{ukDateTime(a.updatedAt)}{a.updatedBy && <> · <PersonLink id={a.updatedBy} name={who(a.updatedBy)} /></>}</dd></>}
+                {a.updatedAt && <>{a.updatedBy && <><dt>Updated by</dt><dd><PersonLink id={a.updatedBy} name={who(a.updatedBy)} /></dd></>}<dt>Updated on</dt><dd>{ukDateTime(a.updatedAt)}</dd></>}
               </dl>
               {details === "edit" && <div className="mt-4 border-t border-line pt-4">
                 <A11yPanel key={`${a.id}:${JSON.stringify(a.a11y ?? {})}`} asset={a} locales={locales} canEdit={canEdit} busy={busy === "a11y"} onSave={saveA11y} />
