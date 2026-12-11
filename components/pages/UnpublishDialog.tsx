@@ -28,7 +28,7 @@ export function EyeOffIcon({ className = "size-3.5" }: { className?: string }) {
  */
 export function UnpublishDialog({ marketId, envName, pages, mayPublish, how: how0 = "approval", onClose, onDone }: { marketId: string; envName: string; pages: UnpublishItem[]; mayPublish: (path: string) => boolean; /** with approval (default) or now, skipping it */ how?: "approval" | "now"; onClose: () => void; onDone: (results: UnpublishOutcome[], mode: "now" | "date" | "cancel" | "asked", asked?: string) => void }) {
   const canNow = pages.some((p) => p.status === "published" && mayPublish(p.path));
-  const [how, setHow] = useState<"approval" | "now">(how0 === "now" && canNow ? "now" : "approval"); const ask = how === "approval";
+  const how: "approval" | "now" = how0 === "now" && canNow ? "now" : "approval"; const ask = how === "approval"; // chosen in the Unpublish menu: each way has its own dialog const ask = how === "approval";
   const [pick, setPick] = useState<Approver | null>(null);
   const live = pages.filter((p) => p.status === "published" && (ask ? !p.request : mayPublish(p.path)));
   const single = pages.length === 1 ? pages[0] : undefined;
@@ -60,11 +60,6 @@ export function UnpublishDialog({ marketId, envName, pages, mayPublish, how: how
     footer={<>{single?.unpublishAt ? <button className="btn btn-sm btn-secondary me-auto text-crit" disabled={busy} onClick={() => run(true)}>Cancel the scheduled unpublish</button> : <span className="me-auto self-center text-xs text-ink-3">You can publish again through the workflow.</span>}
       <button className="btn btn-sm btn-secondary" onClick={onClose}>Cancel</button>
       <button className="btn btn-sm btn-primary" disabled={busy || !ready} onClick={() => run()}>{busy ? "Working…" : ask ? (pick ? `Ask ${pick.name}` : "Ask for approval") : mode === "date" ? "Schedule unpublish" : `Unpublish ${n} page${pl} now`}</button></>}>
-    <div role="radiogroup" aria-label="How" className="mb-3 grid grid-cols-2 gap-2">
-      {([["approval", "With approval", "Someone approves it first"], ["now", "Now", canNow ? "Skips the approval · urgent fixes" : "Publishers only"]] as const).map(([v, t, d]) =>
-        <label key={v} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${v === "now" && !canNow ? "opacity-50" : "cursor-pointer"} ${how === v ? "border-brand bg-brand-soft" : "border-line hover:bg-surface-2"}`}>
-          <input type="radio" name="unpub-how" className="mt-1 accent-[var(--brand)]" disabled={v === "now" && !canNow} checked={how === v} onChange={() => setHow(v)} /><span><b className="block text-sm">{t}</b><small className="text-xs text-ink-3">{d}</small></span></label>)}
-    </div>
     {!ask && <p className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink">The approval is skipped. It is marked in the Audit log with your name.</p>}
     {single?.unpublishAt && <p className="text-sm bg-info-soft rounded-md px-3 py-2 mb-3">Goes offline on <b>{fmt(single.unpublishAt)}</b>. Change the date, take it offline now, or cancel.</p>}
     <div className="mb-4"><FieldLabel as="div" hint={n === pages.length ? undefined : `${n} of ${pages.length} can be unpublished · the others are skipped`}>Going offline</FieldLabel>

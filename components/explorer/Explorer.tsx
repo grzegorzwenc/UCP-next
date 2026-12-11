@@ -16,7 +16,7 @@ import { errorText as errText } from "@/lib/api/errors";
 import { ukDateTime } from "@/lib/dates";
 import { hasUnpublishedChanges, pagePublished } from "@/lib/ucp/published";
 import { WhenBy } from "@/components/ui/WhenBy";
-import { Archive, ChevronRight, Copy, EllipsisVertical, ExternalLink, FolderInput, Link as LinkIcon, Pencil, Plus, Search, Trash2, Type, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Copy, EllipsisVertical, ExternalLink, FolderInput, Link as LinkIcon, Pencil, Plus, Search, Trash2, Type, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/shadcn/dropdown-menu";
 import { FolderTiles, PageCard, ViewToggle, type View } from "@/components/explorer/PagesViews";
 import { LocationSelect, type FolderOption } from "@/components/explorer/LocationSelect";
@@ -649,7 +649,13 @@ export function Explorer({ section = "pages", hostPages, marketRoot, marketId, e
         {selected.length > 0 && <div className="sticky bottom-4 mt-4 flex flex-wrap items-center justify-center gap-2 bg-foreground text-background px-4 py-2.5 rounded-lg text-sm shadow-xl w-fit max-w-full mx-auto z-20"><b className="whitespace-nowrap">{selected.length} selected</b><span className="text-white/40">·</span>
           <button className={barBtn} style={barStyle} disabled={!selected.some((p) => !p.isFolder)} onClick={() => setModal({ kind: "translate", pages: selected.filter((p) => !p.isFolder) })}><BarIcon n="translate" />Translate</button>
           <button className={barBtn} style={barStyle} disabled={!selected.some((p) => !p.isFolder)} onClick={() => setModal({ kind: "publish", pages: selected.filter((p) => !p.isFolder) })}><BarIcon n="publish" />Publish</button>
-          <button className={barBtn} style={barStyle} disabled={!selected.some((p) => !p.isFolder && p.status === "published")} title="Take the live pages offline" onClick={() => setModal({ kind: "unpublish", pages: selected.filter((p) => !p.isFolder) })}><EyeOffIcon />Unpublish</button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<button type="button" className={barBtn} style={barStyle} disabled={!selected.some((p) => !p.isFolder && p.status === "published")} title="Take the live pages offline" />}><EyeOffIcon />Unpublish<ChevronDown className="size-3.5" aria-hidden /></DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-72">
+              <DropdownMenuItem onClick={() => setModal({ kind: "unpublish", pages: selected.filter((p) => !p.isFolder), how: "approval" })} className="items-start"><span><b className="block font-medium">Unpublish with approval</b><span className="text-xs text-ink-3">Someone approves it, then they go offline</span></span></DropdownMenuItem>
+              <DropdownMenuItem disabled={!selected.some((p) => !p.isFolder && p.status === "published" && can("publish", p.path))} onClick={() => setModal({ kind: "unpublish", pages: selected.filter((p) => !p.isFolder), how: "now" })} className="items-start"><span><b className="block font-medium">Unpublish now</b><span className="text-xs text-ink-3">Skips the approval · publishers only</span></span></DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {canEditSelected ? <>{(() => { const pagesSel = selected.filter((p) => !p.isFolder); const allLocked = pagesSel.length > 0 && pagesSel.every((p) => lockOf(p)); return <button className={barBtn} style={barStyle} disabled={!pagesSel.length} onClick={() => void setLock(pagesSel, !allLocked)} title={allLocked ? "Let people change these pages again" : "Nobody else can change, move or delete them until they are unlocked"}><BarIcon n={allLocked ? "unlock" : "lock"} />{allLocked ? "Unlock" : "Lock"}</button>; })()}
           <button className={barBtn} style={barStyle} disabled={!selected.some((p) => !p.isFolder)} onClick={() => { openModal({ kind: "copy", pages: selected.filter((p) => !p.isFolder) }); setParent(folder.path); }} title="Copy the pages to a folder"><BarIcon n="copy" />Copy</button>
           <button className={barBtn} style={barStyle} disabled={!selected.some((p) => !p.isFolder)} onClick={() => void restoreLast(selected)} title="Go back to the last saved version"><BarIcon n="restore" />Restore</button>
