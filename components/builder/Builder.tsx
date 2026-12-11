@@ -29,6 +29,7 @@ import { PublishDialog } from "@/components/pages/PublishDialog";
 import { UnpublishMenu } from "@/components/assets/AssetWorkflow";
 import { UnpublishDialog, EyeOffIcon } from "@/components/pages/UnpublishDialog";
 import { QuickPublishDialog, BoltIcon } from "@/components/pages/QuickPublishDialog";
+import { celebrate } from "@/lib/ui/celebrate";
 import { Badge } from "@/components/shadcn/badge";
 import { ModalShell } from "@/components/models/ModalShell";
 import { SendForReviewModal, SendForReviewPanel, AssigneeChip, type ReviewBody } from "./SendForReview";
@@ -1370,7 +1371,8 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
         {chainOpen && <ReviewChainDialog marketId={marketId} path={page.path} title={title} start={chain?.steps} onClose={() => setChainOpen(false)} onSent={sendChain} />}
         {changesOpen && chainStep && <ChangesDialog step={chainStep.name} onClose={() => setChangesOpen(false)} onSend={changesChain} />}
         {quickPub && <QuickPublishDialog marketId={marketId} path={page.path} title={title} onClose={() => setQuickPub(false)}
-          onDone={() => { setQuickPub(false); setStatus("published"); say("Published · the review was skipped and that is in the Audit log"); router.refresh(); }} />}
+          onDone={() => { setQuickPub(false); setStatus("published"); say("Published · the review was skipped and that is in the Audit log"); router.refresh();
+            celebrate([title], envName, () => router.push(`/${marketId}/${envId}/pages`)); /* the same fanfare as a full publish; closing it goes back to the list */ }} />}
         {unpublishing && <UnpublishDialog marketId={marketId} envName={envName} pages={[{ path: page.path, title, status, unpublishAt }]} how={unpublishing} mayPublish={() => mayStatus("published")} onClose={() => setUnpublishing(false)}
           onDone={(r, m, asked) => { setUnpublishing(false); if (m === "asked") { if (r.some((x) => x.ok)) setUnpublishReq({ approver: asked ?? "", by: "" }); say(r.some((x) => x.ok) ? `Asked ${asked} to approve · it stays live until then` : r[0]?.reason ?? "Nothing was sent"); return; } const ok = r.some((x) => x.ok); if (ok && m === "now") setStatus("draft"); say(!ok ? r[0]?.reason ?? "Nothing was unpublished" : m === "date" ? "Scheduled to go offline · it stays live until then" : m === "cancel" ? "Scheduled unpublish cancelled" : "Unpublished · the draft is kept, publish it again through the workflow"); router.refresh(); }} />}
         {publishing && <PublishDialog marketId={marketId} envName={envName} pages={[{ path: page.path, title, status, publishAt }]} mayPublish={() => mayStatus("published")} onClose={() => setPublishing(false)}
