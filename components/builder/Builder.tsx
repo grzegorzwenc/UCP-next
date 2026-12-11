@@ -1616,7 +1616,7 @@ function FolderTabs({ tabs, active, onPick, bad, max, onMore, onExpand }: { tabs
   return <div role="tablist" className="flex items-end border-b border-line-2 pt-1">
     {shown.map((t, i) => { const on = i === active; return <button key={t.t} type="button" role="tab" aria-selected={on} onClick={() => onPick(i)}
       className={`relative -mb-px -me-px whitespace-nowrap border border-line-2 ${max ? "flex-auto px-1.5 py-2 text-[12.5px]" : "px-[18px] py-2.5 text-[13px]"} ${on ? "z-[2] bg-surface text-ink font-semibold border-b-surface shadow-[inset_0_2px_0_var(--brand)]" : "z-[1] bg-surface-2 text-ink-2 hover:text-ink"}`}>{t.t}{bad(t) && dot}</button>; })}
-    {rest > 0 && <button type="button" onClick={onMore} title={`Open all ${tabs.length} tabs in the large editor`} className="relative z-[1] -mb-px ms-1 inline-flex items-center gap-1.5 whitespace-nowrap border border-b-0 border-dashed border-ink-3 bg-surface px-2.5 py-2 text-[12.5px] text-ink">+{rest} more{restBad && dot}<span aria-hidden>⤢</span></button>}
+    {rest > 0 && <button type="button" onClick={onMore} title={`${rest} more tab${rest === 1 ? "" : "s"}: open all ${tabs.length} in the large editor`} className="relative z-[1] mb-1 ms-auto inline-flex flex-none items-center gap-1.5 whitespace-nowrap border border-ink bg-ink px-2.5 py-1.5 text-[12.5px] font-medium text-surface hover:bg-ink-2"><span aria-hidden>⤢</span>Show more<span className="rounded-full bg-surface/20 px-1.5 text-[11px]">{rest}</span>{restBad && dot}</button>}
     {!rest && onExpand && <button type="button" onClick={onExpand} title="Open in the large editor" aria-label="Open in the large editor" className="ms-auto mb-1 grid size-7 place-items-center rounded text-ink-3 hover:bg-surface-3 hover:text-ink">⤢</button>}
   </div>;
 }
@@ -1660,14 +1660,17 @@ function ConfigForm({ block: selected, index, count, marketId, setProp, entities
       {(f.t === "text" || f.t === "textarea") && <Inherited value={String(v ?? "")} entities={entities} onStop={(text) => setProp(f.k, text)} />}
       {invalid ? <div className="text-xs text-crit mt-1">Required before the page can be sent for review.</div> : f.hint && f.t !== "lines" ? <div className="text-xs text-ink-3 mt-1">{f.hint}</div> : null}</div>; };
   const toFix = tabs.filter(tabBad);
+  /* One row of tabs. When they do not all fit, the row keeps the first ones and ends in "Show more",
+     which opens every tab in the large editor. */
+  const shownTabs = tabs.length > PANEL_TABS ? PANEL_TABS - 1 : PANEL_TABS;
   // The intro carries the panel's standard 16px inset; the sections below are flush to the
   // panel and add their own, so Configure lines up with Page settings exactly.
   return <div className="flex flex-col">
     <div className="flex items-start gap-3 px-4 py-3"><div className="min-w-0 flex-1"><b className="text-sm">{def.name}</b><div className="text-xs text-ink-3">{def.desc}</div></div>
-      {tabs.length > 1 && <button type="button" onClick={() => setBig(true)} title="Edit every tab of this component in a large window" className="btn btn-sm btn-secondary shrink-0 whitespace-nowrap"><span aria-hidden>⤢</span>Open editor</button>}</div>
+      {tabs.length > 1 && tabs.length <= PANEL_TABS && <button type="button" onClick={() => setBig(true)} title="Edit every tab of this component in a large window" className="btn btn-sm btn-secondary shrink-0 whitespace-nowrap"><span aria-hidden>⤢</span>Open editor</button>}</div>
     {tabs.length > 1
-      ? <div className="px-3.5 pb-4"><FolderTabs tabs={tabs} active={Math.min(active, PANEL_TABS - 1)} onPick={pick} bad={tabBad} max={PANEL_TABS} onMore={() => { pick(PANEL_TABS); setBig(true); }} />
-          <div role="tabpanel" className="flex flex-col gap-3 border border-t-0 border-line-2 bg-surface p-3">{tabs[Math.min(active, PANEL_TABS - 1)].fields.map(fieldUi)}</div></div>
+      ? <div className="px-3.5 pb-4"><FolderTabs tabs={tabs} active={Math.min(active, shownTabs - 1)} onPick={pick} bad={tabBad} max={shownTabs} onMore={() => { pick(shownTabs); setBig(true); }} />
+          <div role="tabpanel" className="flex flex-col gap-3 border border-t-0 border-line-2 bg-surface p-3">{tabs[Math.min(active, shownTabs - 1)].fields.map(fieldUi)}</div></div>
       : selected.type === "columns" ? <ColumnLayoutPicker block={selected} setProp={setProp} canEdit={canEdit} />
       : <Section t="Content">{fields.filter((f) => !SETTING_KEYS.includes(f.k)).map(fieldUi)}</Section>}
     {after}
@@ -1676,7 +1679,7 @@ function ConfigForm({ block: selected, index, count, marketId, setProp, entities
     <Section t="Behaviour" open={false}><Tog P={P} setProp={setProp} k="hidden" l="Hidden (not rendered on the live site)" /><Tog P={P} setProp={setProp} k="hideMobile" l="Hide on mobile" /><Tog P={P} setProp={setProp} k="locked" l="Locked (no edits until unlocked)" /><Tog P={P} setProp={setProp} k="personalise" l="Targeting enabled (Adobe Target segment)" /></Section>
     <Section t="Metadata" open={false}><div className="text-xs text-ink-2 font-medium">Node<ReadOnly>jcr:content/root/{selected.id}</ReadOnly></div><div className="text-xs text-ink-2 font-medium">sling:resourceType<ReadOnly>hsbc/components/{selected.type}</ReadOnly></div></Section>
     {big && <ModalShell title={def.name} subtitle={`Edit content · ${tabs.length} tabs`} width={980} onClose={() => setBig(false)}
-      footer={<>{toFix.length ? <span className="me-auto self-center text-xs text-brand">{toFix.length} tab{toFix.length === 1 ? "" : "s"} with a required field to fix · {toFix.map((t) => t.t).join(", ")}</span> : <span className="me-auto" />}<button type="button" className="btn btn-sm btn-secondary" onClick={() => { pick(Math.min(active, PANEL_TABS - 1)); setBig(false); }}>Back to the panel</button><button type="button" className="btn btn-sm btn-primary" onClick={() => setBig(false)}>Done</button></>}>
+      footer={<>{toFix.length ? <span className="me-auto self-center text-xs text-brand">{toFix.length} tab{toFix.length === 1 ? "" : "s"} with a required field to fix · {toFix.map((t) => t.t).join(", ")}</span> : <span className="me-auto" />}<button type="button" className="btn btn-sm btn-secondary" onClick={() => { pick(Math.min(active, shownTabs - 1)); setBig(false); }}>Back to the panel</button><button type="button" className="btn btn-sm btn-primary" onClick={() => setBig(false)}>Done</button></>}>
       <FolderTabs tabs={tabs} active={active} onPick={pick} bad={tabBad} />
       <div role="tabpanel" className="grid grid-cols-2 gap-x-6 gap-y-3.5 border border-t-0 border-line-2 bg-surface p-4 [&>[data-wide]]:col-span-2">{tabs[active].fields.map((f) => <div key={f.k} data-wide={f.t === "textarea" || f.t === "lines" || f.t === "asset" ? "" : undefined}>{fieldUi(f)}</div>)}</div>
     </ModalShell>}
