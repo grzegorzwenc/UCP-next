@@ -1645,3 +1645,6 @@ body.focus .crit-blk::after {
 .s-child-bar > button:hover:not(:disabled) { background: rgba(255,255,255,.14); }
 .s-child-bar > button:disabled { opacity: .35; cursor: default; }
 .s-child-bar > i { width: 1px; height: 16px; background: rgba(255,255,255,.25); margin: 0 3px; }
+
+/* Workflow bar at the bottom of the editor: a touch larger than the app's compact buttons. */
+.wf-bar .btn-sm { font-size: 0.875rem; line-height: 1.25rem; padding: 0.5rem 1rem; }

@@ -125,8 +125,8 @@ function FlowCell({ tone, caption, className = "", current, group, title, childr
     <span className="flex items-center justify-center h-7 min-w-0 max-w-full">{children}</span>
   </div>;
 }
-function StepDot({ n, done, tone }: { n: number; done: boolean; tone: FlowTone }) {
-  return <i className={`flex-none w-5 h-5 rounded-full grid place-items-center not-italic text-xs font-bold ${done ? "bg-good text-white" : tone === "cur" ? "bg-brand text-white" : tone === "next" ? "border border-info text-info" : "border border-line-2 text-ink-3"}`}>{done ? "✓" : n}</i>;
+function StepDot({ n, done, tone, big }: { n: number; done: boolean; tone: FlowTone; big?: boolean }) {
+  return <i className={`flex-none ${big ? "w-7 h-7 text-sm" : "w-5 h-5 text-xs"} rounded-full grid place-items-center not-italic font-bold ${done ? "bg-good text-white" : tone === "cur" ? "bg-brand text-white" : tone === "next" ? "border border-info text-info" : "border border-line-2 text-ink-3"}`}>{done ? "✓" : n}</i>;
 }
 /** Phones show one action: the first step after Build the draft that has one, else Build the draft. */
 const MOBILE_ORDER = [...STEPS.keys()].slice(1, -1).concat(0);
@@ -1049,7 +1049,7 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
   const fit = areaW && areaW < siteW ? areaW / siteW : 1;
 
   return (
-    <div className={`h-full grid ${focus ? "grid-rows-[1fr]" : BOTTOM_BAR ? "grid-rows-[54px_1fr_36px]" : "grid-rows-[54px_1fr_44px]"} min-w-0 overflow-hidden`}>
+    <div className={`h-full grid ${focus ? "grid-rows-[1fr]" : BOTTOM_BAR ? "grid-rows-[54px_1fr_36px]" : "grid-rows-[54px_1fr_60px]"} min-w-0 overflow-hidden`}>
       {/* Toolbar (docked; gone in preview) */}
       {!focus && <div className="grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 px-2.5 bg-surface border-b border-line overflow-x-auto overflow-y-hidden">
         {/* left: back + page · centre: device width · right: status | panels + preview | next action */}
@@ -1399,20 +1399,20 @@ export function Builder({ marketId, envId, marketName, flag, domain, locale, env
         const act = hasAct(cur) ? cur : (MOBILE_ORDER.find(hasAct) ?? -1);
         const back = backAny();
         const done = cur === LAST;
-        return <div className="flex items-center gap-3 border-t border-white bg-bdl-charcoal px-4 text-white">
-          <p className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-            <StepDot n={cur + 1} done={done} tone={done ? "prev" : "cur"} />
+        return <div className="wf-bar flex items-center gap-4 border-t border-white bg-bdl-charcoal px-5 text-white">
+          <p className="flex min-w-0 flex-1 items-center gap-2.5 text-base">
+            <StepDot n={cur + 1} done={done} tone={done ? "prev" : "cur"} big />
             <b className="truncate font-medium text-white">{STEPS[cur][0]}</b>
-            <span className="hidden truncate text-xs text-white/55 lg:inline">{STEPS[cur][1]}</span>
+            <span className="hidden truncate text-sm text-white/60 lg:inline">{STEPS[cur][1]}</span>
             {hasAct(cur) && insightWarn}
           </p>
-          <div className="flex flex-none items-center gap-2"><div className="flex w-[27rem] flex-none flex-nowrap items-center justify-end gap-2" onClickCapture={() => setShareIn("bar")}>
+          <div className="flex flex-none items-center gap-2"><div className="flex w-[31rem] flex-none flex-nowrap items-center justify-end gap-2" onClickCapture={() => setShareIn("bar")}>
             {back && <button type="button" onClick={back} className="btn btn-sm btn-secondary" title={`Back to ${STEPS[cur - 1][0]}`}>‹ Back</button>}
             {act >= 0 && <>{stepBack(act)}{stepAct(act)}</>}
           </div>
           <button type="button" onClick={() => setFlowOpen(true)} aria-haspopup="dialog"
             title="See every step: what is done and what is still ahead"
-            className="flex flex-none items-center gap-2 border border-white/30 px-2.5 py-1.5 text-xs leading-4 font-medium whitespace-nowrap text-white/80 hover:border-white hover:text-white">
+            className="flex flex-none items-center gap-2 border border-white/30 px-3.5 py-2 text-sm leading-5 font-medium whitespace-nowrap text-white/85 hover:border-white hover:text-white">
             <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth={1.8} strokeLinecap="round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>
             Workflow<span className="tabular-nums text-white/55">{cur + 1}/{STEPS.length}</span>
           </button></div>
